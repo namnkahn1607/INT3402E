@@ -4,6 +4,7 @@ add_subdirectory(ast)
 add_subdirectory(parser)
 add_subdirectory(sema)
 add_subdirectory(ir)
+add_subdirectory(codegen)
 
 add_executable(int3402e main.cpp)
 target_link_libraries(int3402e

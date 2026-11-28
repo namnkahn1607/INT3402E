@@ -1,0 +1,71 @@
+import argparse
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+
+
+EXECUTION_TIMEOUT = 30
+LOOP_TIMEOUT = 5
+
+
+def run_case(compiler, mode, source, expected, directory):
+    expected_stdout = expected["stdout"].encode("utf-8")
+    expected_exit = expected["exit_code"]
+    timeout = LOOP_TIMEOUT if expected_exit is None else EXECUTION_TIMEOUT
+    with subprocess.Popen([compiler, mode, source], stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, start_new_session=True,
+                          env={**os.environ, "TMPDIR": str(directory)}) as child:
+        try:
+            stdout, stderr = child.communicate(timeout=timeout)
+            exit_code = child.returncode
+        except subprocess.TimeoutExpired:
+            # Shut down the compiler and any tool it spawned before deleting TMPDIR.
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            stdout, stderr = child.communicate()
+            exit_code = None
+
+    if (exit_code, stdout) != (expected_exit, expected_stdout):
+        raise RuntimeError(f"exit code {exit_code!r}, expected {expected_exit!r} "
+                           f"(None means timeout after {timeout}s)\n"
+                           f"stdout ({len(stdout)} bytes): {stdout[:4096]!r}\n"
+                           f"expected stdout: {expected_stdout!r}\n"
+                           f"stderr: {stderr[:4096]!r}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run an RV32IM TAC test in QEMU.")
+    parser.add_argument("compiler", type=Path)
+    parser.add_argument("fixture", type=Path, nargs="?", help="TAC file (defaults to a long branch test)")
+    args = parser.parse_args()
+
+    source = args.fixture
+    name = source.stem if source is not None else "far_branch"
+    try:
+        with tempfile.TemporaryDirectory(prefix=f"int3402e-{name}-") as temporary:
+            directory = Path(temporary)
+            mode = "-x"
+            if source is None:
+                mode = "--execute"
+                source = directory / "far_branch.tac"
+                # Each copy emits four 4-byte instructions, placing L0 beyond JAL's range.
+                source.write_text("ifFalse 0 goto L0\n" + "t0 = 1\n" * 70_000
+                                  + "print 99\nL0:\nprint 42\n", encoding="ascii")
+                expected = {"stdout": "42\n", "exit_code": 0}
+            else:
+                expected = json.loads(source.with_suffix(".expected").read_text(encoding="utf-8"))
+            run_case(args.compiler, mode, source, expected, directory)
+    except (OSError, RuntimeError, ValueError, KeyError) as error:
+        print(f"FAIL {name}: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

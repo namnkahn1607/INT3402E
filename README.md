@@ -40,6 +40,14 @@ printf 'int answer = 42;\n' | ./build/debug/src/int3402e
 
 It prints diagnostic messages to stderr.
 
+Use `-x` or `--execute` to assemble and run a standalone TAC file. This mode
+looks for `llvm-mc`, `ld.lld`, and `qemu-riscv32` (or `qemu-riscv32-static`) in
+`PATH` and returns the guest's exit code.
+
+```sh
+./build/debug/src/int3402e -x tests/codegen/tac/documented.tac
+```
+
 ## Current focus
 
 For the supported context-free grammar (CFG), see [docs/CFG.md](docs/CFG.md).
@@ -77,6 +85,18 @@ Build without GoogleTest:
 cmake -S . -B build/no-tests -G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build/no-tests --parallel
 ```
+
+## RV32IM execution tests
+
+CTest enables the `qemu` suite when Python 3, `llvm-mc`, `ld.lld`, and
+`qemu-riscv32` (or `qemu-riscv32-static`) are available at configure time.
+Reconfigure and build after making the tools available, then run the suite with
+`ctest --preset debug -L qemu`.
+
+Each `.tac` fixture in [tests/codegen/tac](tests/codegen/tac) has a JSON
+`.expected` file with `stdout` and `exit_code` fields. The harness runs fixtures
+through the CLI, compares stdout byte for byte and treats a `null` exit code as
+an expected five-second timeout.
 
 ## Layout
 

@@ -98,6 +98,18 @@ Each `.tac` fixture in [tests/codegen/tac](tests/codegen/tac) has a JSON
 through the CLI, compares stdout byte for byte and treats a `null` exit code as
 an expected five-second timeout.
 
+## MiniC++ source corpus
+
+The [source corpus](tests/corpus) pairs MiniC++ `.cpp` files with JSON
+`.expected` files containing `stdout` and `exit_code`. The g++ oracle wraps
+each fixture in `main`, supplies `print` overloads for `int` and `bool`, and
+compiles with `-fwrapv` to match TAC's signed arithmetic. Corpus cases use
+defined C++ behavior and avoid implicit conversions between `int` and `bool`,
+unparenthesized comparison chains, and decimal literals with leading zeroes.
+
+Run the oracle checks with `ctest --preset debug -L oracle` after configuring
+with Python 3 and `g++` available.
+
 ## Layout
 
 Module                 | Pipeline

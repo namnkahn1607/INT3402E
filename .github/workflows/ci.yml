@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build flex g++ clang
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build flex g++ clang python3 llvm lld qemu-user
       - name: Configure
         run: cmake --preset "${{ matrix.preset }}" -DINT3402E_WARNINGS_AS_ERRORS=ON
       - name: Build

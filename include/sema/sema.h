@@ -24,6 +24,11 @@ public:
 
 private:
     void CheckStmt(ast::Stmt& stmt);
+    void CheckCompoundStmt(ast::CompoundStmt& stmt, bool is_control_body = false);
+    void CheckDeclStmt(ast::DeclStmt& stmt);
+    void CheckVarDecl(ast::VarDecl& decl);
+    void CheckAssignStmt(ast::AssignStmt& stmt);
+    void CheckPrintStmt(ast::PrintStmt& stmt);
 
     std::optional<ast::Type> CheckIntLiteral(ast::IntLiteralExpr& expr);
     std::optional<ast::Type> CheckBoolLiteral(ast::BoolLiteralExpr& expr);

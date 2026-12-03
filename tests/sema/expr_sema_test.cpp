@@ -80,6 +80,43 @@ TEST(ExprSemaTest, OverflowLiteralKeepsIntTypeToAvoidSpuriousArithmeticCascade) 
     }
 }
 
+TEST(ExprSemaTest, LeadingZeroIntLiteralsReportErrorAndKeepIntType) {
+    for (const auto* source : {"00", "07", "08", "010", "00042"}) {
+        SCOPED_TRACE(source);
+        const auto result = AnalyzeExpression(source);
+        ASSERT_NE(result.expr, nullptr);
+        EXPECT_EQ(result.type, ast::Type::Int);
+        EXPECT_EQ(result.expr->resolved_type, ast::Type::Int);
+
+        const auto* lit = dynamic_cast<const ast::IntLiteralExpr*>(result.expr.get());
+        ASSERT_NE(lit, nullptr);
+        EXPECT_EQ(lit->resolved_value, std::nullopt);
+
+        ASSERT_EQ(result.diagnostics.size(), 1U);
+        EXPECT_EQ(result.diagnostics[0].severity, common::Severity::kError);
+        EXPECT_EQ(result.diagnostics[0].loc.line, 1);
+        EXPECT_EQ(result.diagnostics[0].loc.col, 1);
+    }
+
+    {
+        const auto result = AnalyzeExpression("007 + 1");
+        ASSERT_NE(result.expr, nullptr);
+        EXPECT_EQ(result.type, ast::Type::Int);
+        EXPECT_EQ(result.expr->resolved_type, ast::Type::Int);
+        ASSERT_EQ(result.diagnostics.size(), 1U);
+        EXPECT_EQ(result.diagnostics[0].loc.col, 1);
+    }
+    {
+        const auto result = AnalyzeExpression("007 + true");
+        ASSERT_NE(result.expr, nullptr);
+        EXPECT_EQ(result.type, std::nullopt);
+        EXPECT_EQ(result.expr->resolved_type, std::nullopt);
+        ASSERT_EQ(result.diagnostics.size(), 2U);
+        EXPECT_EQ(result.diagnostics[0].loc.col, 1);
+        EXPECT_EQ(result.diagnostics[1].loc.col, 5);
+    }
+}
+
 TEST(ExprSemaTest, BoolLiteralsResolveType) {
     for (const auto* source : {"true", "false"}) {
         SCOPED_TRACE(source);

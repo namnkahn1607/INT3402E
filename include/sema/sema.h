@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "ast/expr.h"
@@ -28,7 +29,11 @@ private:
     void CheckDeclStmt(ast::DeclStmt& stmt);
     void CheckVarDecl(ast::VarDecl& decl);
     void CheckAssignStmt(ast::AssignStmt& stmt);
+    void CheckIfStmt(ast::IfStmt& stmt);
+    void CheckDoWhileStmt(ast::DoWhileStmt& stmt);
+    void CheckForStmt(ast::ForStmt& stmt);
     void CheckPrintStmt(ast::PrintStmt& stmt);
+    void RequireBoolCondition(ast::Expr& cond, std::string_view context);
 
     std::optional<ast::Type> CheckIntLiteral(ast::IntLiteralExpr& expr);
     std::optional<ast::Type> CheckBoolLiteral(ast::BoolLiteralExpr& expr);

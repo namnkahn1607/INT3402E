@@ -6,11 +6,6 @@ build/
 out/
 
 .clangd
-.env
 .neocmakelint.toml
 compile_commands.json
-lang_feature_demo.cpp
-prompt.txt
-token_stream.txt
-
-sample.txt
+sample.c

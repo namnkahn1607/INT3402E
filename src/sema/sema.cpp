@@ -179,9 +179,16 @@ std::optional<ast::Type> SemanticAnalyzer::CheckExpr(ast::Expr& expr) {
 }
 
 std::optional<ast::Type> SemanticAnalyzer::CheckIntLiteral(ast::IntLiteralExpr& expr) {
-    // Keep `resolved_type` as `int` even on overflow so enclosing expressions do
-    // not report spurious type-mismatch cascades alongside the range error.
+    // Keep `resolved_type` as `int` even on literal errors so enclosing expressions
+    // do not report spurious type-mismatch cascades alongside the literal error.
     expr.resolved_type = ast::Type::Int;
+
+    if (expr.spelling.size() > 1 && expr.spelling[0] == '0') {
+        expr.resolved_value = std::nullopt;
+        ReportError(expr.loc,
+                    "leading-zero integer literal '" + expr.spelling + "' is not supported");
+        return ast::Type::Int;
+    }
 
     std::int32_t      value = 0;
     const char* const begin = expr.spelling.data();

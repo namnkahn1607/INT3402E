@@ -52,13 +52,72 @@ void SemanticAnalyzer::Analyze(ast::TranslationUnit& unit) {
 void SemanticAnalyzer::CheckStmt(ast::Stmt& stmt) {
     switch (stmt.kind) {
         case ast::StmtKind::Compound:
-        case ast::StmtKind::Decl:
-        case ast::StmtKind::Assign:
+            CheckCompoundStmt(dynamic_cast<ast::CompoundStmt&>(stmt));
+            break;
+        case ast::StmtKind::Decl: CheckDeclStmt(dynamic_cast<ast::DeclStmt&>(stmt)); break;
+        case ast::StmtKind::Assign: CheckAssignStmt(dynamic_cast<ast::AssignStmt&>(stmt)); break;
         case ast::StmtKind::If:
         case ast::StmtKind::DoWhile:
-        case ast::StmtKind::For:
-        case ast::StmtKind::Print: break;
+        case ast::StmtKind::For: break;
+        case ast::StmtKind::Print: CheckPrintStmt(dynamic_cast<ast::PrintStmt&>(stmt)); break;
     }
+}
+
+void SemanticAnalyzer::CheckCompoundStmt(ast::CompoundStmt& stmt, bool is_control_body) {
+    ScopeGuard block_scope{scopes_, is_control_body};
+    for (const auto& child : stmt.body) {
+        assert(child && "CompoundStmt has null child");
+        CheckStmt(*child);
+    }
+}
+
+void SemanticAnalyzer::CheckDeclStmt(ast::DeclStmt& stmt) {
+    assert(stmt.decl && "DeclStmt missing decl");
+    switch (stmt.decl->kind) {
+        case ast::DeclKind::Var: CheckVarDecl(dynamic_cast<ast::VarDecl&>(*stmt.decl)); break;
+    }
+}
+
+void SemanticAnalyzer::CheckVarDecl(ast::VarDecl& decl) {
+    const bool  has_init = decl.init != nullptr;
+    const auto* prev     = scopes_.Declare(decl, /*initializing=*/has_init);
+    if (prev != nullptr) {
+        ReportError(decl.loc, "redeclaration of '" + decl.name + "'",
+                    {common::Note{.loc = prev->loc, .message = "previous declaration is here"}});
+    }
+
+    if (!has_init) return;
+
+    const auto init_type = CheckExpr(*decl.init);
+    if (prev == nullptr) {
+        scopes_.MarkInitialized(decl.name);
+    }
+    if (init_type && *init_type != decl.type) {
+        ReportError(decl.init->loc, "cannot initialize variable '" + decl.name + "' of type '" +
+                                        std::string{TypeName(decl.type)} +
+                                        "' with value of type '" +
+                                        std::string{TypeName(*init_type)} + "'");
+    }
+}
+
+void SemanticAnalyzer::CheckAssignStmt(ast::AssignStmt& stmt) {
+    assert(stmt.target && "AssignStmt missing target");
+    assert(stmt.value && "AssignStmt missing value");
+
+    // Check both target and value so an undeclared LHS does not hide RHS errors.
+    const auto target_type = CheckExpr(*stmt.target);
+    const auto value_type  = CheckExpr(*stmt.value);
+    if (target_type && value_type && *target_type != *value_type) {
+        ReportError(stmt.value->loc, "cannot assign value of type '" +
+                                         std::string{TypeName(*value_type)} + "' to variable '" +
+                                         stmt.target->name + "' of type '" +
+                                         std::string{TypeName(*target_type)} + "'");
+    }
+}
+
+void SemanticAnalyzer::CheckPrintStmt(ast::PrintStmt& stmt) {
+    assert(stmt.value && "PrintStmt missing value");
+    (void)CheckExpr(*stmt.value);
 }
 
 std::optional<ast::Type> SemanticAnalyzer::CheckExpr(ast::Expr& expr) {

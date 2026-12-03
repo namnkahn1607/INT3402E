@@ -6,6 +6,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 
 namespace sema {
 
@@ -56,9 +57,9 @@ void SemanticAnalyzer::CheckStmt(ast::Stmt& stmt) {
             break;
         case ast::StmtKind::Decl: CheckDeclStmt(dynamic_cast<ast::DeclStmt&>(stmt)); break;
         case ast::StmtKind::Assign: CheckAssignStmt(dynamic_cast<ast::AssignStmt&>(stmt)); break;
-        case ast::StmtKind::If:
-        case ast::StmtKind::DoWhile:
-        case ast::StmtKind::For: break;
+        case ast::StmtKind::If: CheckIfStmt(dynamic_cast<ast::IfStmt&>(stmt)); break;
+        case ast::StmtKind::DoWhile: CheckDoWhileStmt(dynamic_cast<ast::DoWhileStmt&>(stmt)); break;
+        case ast::StmtKind::For: CheckForStmt(dynamic_cast<ast::ForStmt&>(stmt)); break;
         case ast::StmtKind::Print: CheckPrintStmt(dynamic_cast<ast::PrintStmt&>(stmt)); break;
     }
 }
@@ -118,6 +119,50 @@ void SemanticAnalyzer::CheckAssignStmt(ast::AssignStmt& stmt) {
 void SemanticAnalyzer::CheckPrintStmt(ast::PrintStmt& stmt) {
     assert(stmt.value && "PrintStmt missing value");
     (void)CheckExpr(*stmt.value);
+}
+
+void SemanticAnalyzer::RequireBoolCondition(ast::Expr& cond, std::string_view context) {
+    const auto cond_type = CheckExpr(cond);
+    if (cond_type && *cond_type != ast::Type::Bool) {
+        ReportError(cond.loc, "condition of '" + std::string{context} +
+                                  "' statement must have type 'bool', got '" +
+                                  std::string{TypeName(*cond_type)} + "'");
+    }
+}
+
+void SemanticAnalyzer::CheckIfStmt(ast::IfStmt& stmt) {
+    assert(stmt.condition && "IfStmt missing condition");
+    assert(stmt.then_branch && "IfStmt missing then_branch");
+    RequireBoolCondition(*stmt.condition, "if");
+    CheckCompoundStmt(*stmt.then_branch);
+    if (stmt.else_branch) {
+        CheckCompoundStmt(*stmt.else_branch);
+    }
+}
+
+void SemanticAnalyzer::CheckDoWhileStmt(ast::DoWhileStmt& stmt) {
+    assert(stmt.body && "DoWhileStmt missing body");
+    assert(stmt.condition && "DoWhileStmt missing condition");
+    // Body scope ends before evaluating the loop condition.
+    CheckCompoundStmt(*stmt.body);
+    RequireBoolCondition(*stmt.condition, "do-while");
+}
+
+void SemanticAnalyzer::CheckForStmt(ast::ForStmt& stmt) {
+    assert(stmt.condition && "ForStmt missing condition");
+    assert(stmt.step && "ForStmt missing step");
+    assert(stmt.body && "ForStmt missing body");
+
+    ScopeGuard for_scope{scopes_};
+    std::visit(
+        [this](const auto& init) {
+            assert(init && "ForStmt missing init");
+            CheckStmt(*init);
+        },
+        stmt.init);
+    RequireBoolCondition(*stmt.condition, "for");
+    CheckAssignStmt(*stmt.step);
+    CheckCompoundStmt(*stmt.body, /*is_control_body=*/true);
 }
 
 std::optional<ast::Type> SemanticAnalyzer::CheckExpr(ast::Expr& expr) {

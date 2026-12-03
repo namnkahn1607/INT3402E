@@ -176,7 +176,7 @@ TEST(IntegrationSemaTest, DocumentedEndToEndProgramIsFullyAnnotated) {
     EXPECT_NE(&inner_x, &outer_x);
     EXPECT_EQ(dynamic_cast<const ast::DeclRefExpr&>(*inner_print.value).resolved_decl, &inner_x);
 
-    const auto& loop_i = AsVarDecl(*std::get<std::unique_ptr<ast::DeclStmt>>(for_stmt.init));
+    const auto& loop_i  = AsVarDecl(*std::get<std::unique_ptr<ast::DeclStmt>>(for_stmt.init));
     const auto& cond_gt = dynamic_cast<const ast::BinaryExpr&>(*for_stmt.condition);
     EXPECT_EQ(dynamic_cast<const ast::DeclRefExpr&>(*cond_gt.rhs).resolved_decl, &loop_i);
     EXPECT_EQ(for_stmt.step->target->resolved_decl, &loop_i);
@@ -214,7 +214,7 @@ TEST(IntegrationSemaTest, CollectsMultipleDistinctSemanticErrorsInSourceOrderWit
         int line;
         int col;
     };
-    const ExpectedDiag expected[] = {
+    constexpr auto expected = std::to_array<ExpectedDiag>({
         {.line = 1, .col = 11},  // 2147483648
         {.line = 2, .col = 12},  // self in own init
         {.line = 3, .col = 1},   // redeclaration of self
@@ -222,7 +222,7 @@ TEST(IntegrationSemaTest, CollectsMultipleDistinctSemanticErrorsInSourceOrderWit
         {.line = 5, .col = 5},   // non-bool if condition
         {.line = 8, .col = 5},   // redeclaration of loop i
         {.line = 10, .col = 7},  // undeclared missing
-    };
+    });
     for (std::size_t idx = 0; idx < 7U; ++idx) {
         SCOPED_TRACE(idx);
         EXPECT_EQ(result.diagnostics[idx].severity, common::Severity::kError);

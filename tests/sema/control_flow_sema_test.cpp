@@ -35,11 +35,11 @@ TEST(ControlFlowSemaTest, ValidControlFlowStatementsSucceedWithoutDiagnostics) {
 }
 
 TEST(ControlFlowSemaTest, NonBoolAndPoisonedConditionsBehaveAsExpected) {
-    for (const auto& [source, expected_col] : std::vector<std::pair<const char*, int>>{
+    for (const auto& [source, expected_col] : std::to_array<std::pair<const char*, int>>({
              {"if (1) {}\n", 5},
              {"do {} while (42);\n", 14},
              {"for (int i = 0; i; i = i + 1) {}\n", 17},
-         }) {
+         })) {
         SCOPED_TRACE(source);
         const auto result = AnalyzeSource(source);
         ASSERT_EQ(result.diagnostics.size(), 1U);

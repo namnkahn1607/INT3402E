@@ -1,4 +1,5 @@
 add_executable(sema_test
+    control_flow_sema_test.cpp
     decl_assign_sema_test.cpp
     expr_sema_test.cpp
     scope_test.cpp)

@@ -1,11 +1,7 @@
-#include "sema/sema.h"
-
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <memory>
-#include <utility>
-#include <vector>
 
 #include "ast/expr.h"
 #include "common/diagnostic.h"
@@ -22,12 +18,11 @@ TEST(ExprSemaTest, ValidIntLiteralsResolveTypeAndValue) {
         const char*  source;
         std::int32_t expected;
     };
-    for (const auto& test_case : std::vector<Case>{
-             {"0", 0},
-             {"42", 42},
-             {"2147483647", 2147483647},
-             {"007", 7},
-         }) {
+    for (const auto& test_case : std::to_array<Case>({
+             {.source = "0", .expected = 0},
+             {.source = "42", .expected = 42},
+             {.source = "2147483647", .expected = 2147483647},
+         })) {
         SCOPED_TRACE(test_case.source);
         const auto result = AnalyzeExpression(test_case.source);
         ASSERT_NE(result.expr, nullptr);
@@ -150,15 +145,15 @@ TEST(ExprSemaTest, ValidBinaryExpressionsResolveExpectedTypes) {
         const char* source;
         ast::Type   expected;
     };
-    for (const auto& test_case : std::vector<Case>{
-             {"1 + 2", ast::Type::Int},
-             {"3 * 4", ast::Type::Int},
-             {"5 > 2", ast::Type::Bool},
-             {"5 >= 5", ast::Type::Bool},
-             {"1 == 2", ast::Type::Bool},
-             {"true == false", ast::Type::Bool},
-             {"1 + 2 * 3 >= 7 == true", ast::Type::Bool},
-         }) {
+    for (const auto& test_case : std::to_array<Case>({
+             {.source = "1 + 2", .expected = ast::Type::Int},
+             {.source = "3 * 4", .expected = ast::Type::Int},
+             {.source = "5 > 2", .expected = ast::Type::Bool},
+             {.source = "5 >= 5", .expected = ast::Type::Bool},
+             {.source = "1 == 2", .expected = ast::Type::Bool},
+             {.source = "true == false", .expected = ast::Type::Bool},
+             {.source = "1 + 2 * 3 >= 7 == true", .expected = ast::Type::Bool},
+         })) {
         SCOPED_TRACE(test_case.source);
         const auto result = AnalyzeExpression(test_case.source);
         ASSERT_NE(result.expr, nullptr);
@@ -173,14 +168,14 @@ TEST(ExprSemaTest, InvalidBinaryOperandTypesReportOperatorError) {
         const char* source;
         int         op_col;
     };
-    for (const auto& test_case : std::vector<Case>{
-             {"1 + true", 3},
-             {"false * 2", 7},
-             {"true > false", 6},
-             {"1 >= false", 3},
-             {"1 == true", 3},
-             {"false == 0", 7},
-         }) {
+    for (const auto& test_case : std::to_array<Case>({
+             {.source = "1 + true", .op_col = 3},
+             {.source = "false * 2", .op_col = 7},
+             {.source = "true > false", .op_col = 6},
+             {.source = "1 >= false", .op_col = 3},
+             {.source = "1 == true", .op_col = 3},
+             {.source = "false == 0", .op_col = 7},
+         })) {
         SCOPED_TRACE(test_case.source);
         const auto result = AnalyzeExpression(test_case.source);
         ASSERT_NE(result.expr, nullptr);

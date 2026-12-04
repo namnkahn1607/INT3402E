@@ -1,0 +1,135 @@
+#include "ir/lowering.h"
+
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <unordered_map>
+#include <utility>
+
+#include "ast/decl.h"
+#include "ast/expr.h"
+#include "ast/stmt.h"
+
+namespace ir {
+namespace {
+
+// Internal compiler error.
+[[noreturn]] void Ice(const char* message) {
+    std::cerr << "ICE: " << message << '\n';
+    std::abort();
+}
+
+void Require(bool condition, const char* message) {
+    if (!condition) Ice(message);
+}
+
+BinOp LowerBinOp(ast::BinaryOp op) {
+    switch (op) {
+        case ast::BinaryOp::Add: return BinOp::Add;
+        case ast::BinaryOp::Mul: return BinOp::Mul;
+        case ast::BinaryOp::Gt: return BinOp::Gt;
+        case ast::BinaryOp::Ge: return BinOp::Ge;
+        case ast::BinaryOp::Eq: return BinOp::Eq;
+        case ast::BinaryOp::Sub:
+        case ast::BinaryOp::Div:
+        case ast::BinaryOp::Lt:
+        case ast::BinaryOp::Le:
+        case ast::BinaryOp::Ne: Ice("unsupported ast::BinaryOp in IR lowering");
+    }
+    Ice("unhandled ast::BinaryOp in IR lowering");
+}
+
+class Lowerer {
+public:
+    Program LowerUnit(const ast::TranslationUnit& unit) {
+        for (const auto& stmt : unit.statements) {
+            Require(stmt != nullptr, "TranslationUnit has null top-level statement");
+            LowerStmt(*stmt);
+        }
+        return std::move(program_);
+    }
+
+private:
+    void Emit(Instruction inst) { program_.instructions.push_back(std::move(inst)); }
+
+    Temp NextTemp() {
+        Require(next_temp_id_ < std::numeric_limits<std::uint32_t>::max(),
+                "TAC temp counter overflow");
+        return Temp{next_temp_id_++};
+    }
+
+    Var LookupVar(const ast::VarDecl* decl) const {
+        Require(decl != nullptr, "DeclRefExpr missing sema resolved_decl");
+        const auto it = vars_.find(decl);
+        Require(it != vars_.end(), "DeclRefExpr references unregistered VarDecl");
+        return Var{.name = decl->name, .id = it->second};
+    }
+
+    Operand LowerExpr(const ast::Expr& expr) {
+        Require(expr.resolved_type.has_value(), "Expr missing sema resolved_type");
+        switch (expr.kind) {
+            case ast::ExprKind::IntLiteral: {
+                const auto& lit = dynamic_cast<const ast::IntLiteralExpr&>(expr);
+                Require(lit.resolved_value.has_value(),
+                        "IntLiteralExpr missing sema resolved_value");
+                return Int{*lit.resolved_value};
+            }
+            case ast::ExprKind::BoolLiteral: {
+                const auto& lit = dynamic_cast<const ast::BoolLiteralExpr&>(expr);
+                return Int{lit.value ? 1 : 0};
+            }
+            case ast::ExprKind::DeclRef: {
+                const auto& ref = dynamic_cast<const ast::DeclRefExpr&>(expr);
+                return LookupVar(ref.resolved_decl);
+            }
+            case ast::ExprKind::Binary: {
+                const auto& bin = dynamic_cast<const ast::BinaryExpr&>(expr);
+                Require(bin.lhs != nullptr && bin.rhs != nullptr, "BinaryExpr missing operand");
+                auto       lhs = LowerExpr(*bin.lhs);
+                auto       rhs = LowerExpr(*bin.rhs);
+                const Temp dst = NextTemp();
+                Emit(BinOpInst{.dst = dst,
+                               .op  = LowerBinOp(bin.op),
+                               .lhs = std::move(lhs),
+                               .rhs = std::move(rhs)});
+                return dst;
+            }
+        }
+        Ice("unhandled ast::ExprKind in IR lowering");
+    }
+
+    void LowerStmt(const ast::Stmt& stmt) {
+        switch (stmt.kind) {
+            case ast::StmtKind::Print:
+                LowerPrintStmt(dynamic_cast<const ast::PrintStmt&>(stmt));
+                return;
+            case ast::StmtKind::Compound:
+            case ast::StmtKind::Decl:
+            case ast::StmtKind::Assign:
+            case ast::StmtKind::If:
+            case ast::StmtKind::DoWhile:
+            case ast::StmtKind::For:
+                Require(false, "statement kind not yet implemented in IR lowering");
+        }
+        Ice("unhandled ast::StmtKind in IR lowering");
+    }
+
+    void LowerPrintStmt(const ast::PrintStmt& stmt) {
+        Require(stmt.value != nullptr, "PrintStmt missing value");
+        Emit(PrintInst{LowerExpr(*stmt.value)});
+    }
+
+    Program                                                program_;
+    std::uint32_t                                          next_temp_id_ = 0;
+    std::unordered_map<const ast::VarDecl*, std::uint32_t> vars_;
+};
+
+}  // namespace
+
+Program Lower(const ast::TranslationUnit& unit) {
+    Lowerer lowerer;
+    return lowerer.LowerUnit(unit);
+}
+
+}  // namespace ir

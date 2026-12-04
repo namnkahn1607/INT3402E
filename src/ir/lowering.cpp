@@ -7,6 +7,7 @@
 #include <limits>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 #include "ast/decl.h"
 #include "ast/expr.h"
@@ -77,6 +78,12 @@ private:
         return Temp{next_temp_id_++};
     }
 
+    Label NextLabel() {
+        Require(next_label_id_ < std::numeric_limits<std::uint32_t>::max(),
+                "TAC label counter overflow");
+        return Label{next_label_id_++};
+    }
+
     Var LookupVar(const ast::VarDecl* decl) const {
         Require(decl != nullptr, "DeclRefExpr missing sema resolved_decl");
         const auto it = vars_.find(decl);
@@ -125,13 +132,14 @@ private:
             case ast::StmtKind::Assign:
                 LowerAssignStmt(dynamic_cast<const ast::AssignStmt&>(stmt));
                 return;
+            case ast::StmtKind::If: LowerIfStmt(dynamic_cast<const ast::IfStmt&>(stmt)); return;
+            case ast::StmtKind::DoWhile:
+                LowerDoWhileStmt(dynamic_cast<const ast::DoWhileStmt&>(stmt));
+                return;
+            case ast::StmtKind::For: LowerForStmt(dynamic_cast<const ast::ForStmt&>(stmt)); return;
             case ast::StmtKind::Print:
                 LowerPrintStmt(dynamic_cast<const ast::PrintStmt&>(stmt));
                 return;
-            case ast::StmtKind::If:
-            case ast::StmtKind::DoWhile:
-            case ast::StmtKind::For:
-                Require(false, "statement kind not yet implemented in IR lowering");
         }
         Ice("unhandled ast::StmtKind in IR lowering");
     }
@@ -173,14 +181,74 @@ private:
         Emit<CopyInst>(LookupVar(stmt.target->resolved_decl), std::move(value));
     }
 
+    void LowerIfStmt(const ast::IfStmt& stmt) {
+        Require(stmt.condition != nullptr, "IfStmt missing condition");
+        Require(stmt.then_branch != nullptr, "IfStmt missing then_branch");
+
+        auto cond = LowerExpr(*stmt.condition);
+        if (!stmt.else_branch) {
+            const Label end_label = NextLabel();
+            Emit<CondGotoInst>(BranchCond::IfFalse, std::move(cond), end_label);
+            LowerCompoundStmt(*stmt.then_branch);
+            Emit<LabelInst>(end_label);
+            return;
+        }
+
+        // Allocate both outer labels before lowering branches so nested
+        // control flow receives inner label IDs.
+        const Label else_label = NextLabel();
+        const Label end_label  = NextLabel();
+        Emit<CondGotoInst>(BranchCond::IfFalse, std::move(cond), else_label);
+        LowerCompoundStmt(*stmt.then_branch);
+        Emit<GotoInst>(end_label);
+        Emit<LabelInst>(else_label);
+        LowerCompoundStmt(*stmt.else_branch);
+        Emit<LabelInst>(end_label);
+    }
+
+    void LowerDoWhileStmt(const ast::DoWhileStmt& stmt) {
+        Require(stmt.body != nullptr, "DoWhileStmt missing body");
+        Require(stmt.condition != nullptr, "DoWhileStmt missing condition");
+
+        const Label body_label = NextLabel();
+        Emit<LabelInst>(body_label);
+        LowerCompoundStmt(*stmt.body);
+        auto cond = LowerExpr(*stmt.condition);
+        Emit<CondGotoInst>(BranchCond::IfTrue, std::move(cond), body_label);
+    }
+
+    void LowerForStmt(const ast::ForStmt& stmt) {
+        Require(stmt.condition != nullptr, "ForStmt missing condition");
+        Require(stmt.step != nullptr, "ForStmt missing step");
+        Require(stmt.body != nullptr, "ForStmt missing body");
+
+        std::visit(
+            [this](const auto& init) {
+                Require(init != nullptr, "ForStmt missing init");
+                LowerStmt(*init);
+            },
+            stmt.init);
+
+        const Label cond_label = NextLabel();
+        const Label end_label  = NextLabel();
+        Emit<LabelInst>(cond_label);
+        auto cond = LowerExpr(*stmt.condition);
+        Emit<CondGotoInst>(BranchCond::IfFalse, std::move(cond), end_label);
+        LowerCompoundStmt(*stmt.body);
+        LowerAssignStmt(*stmt.step);
+        Emit<GotoInst>(cond_label);
+        Emit<LabelInst>(end_label);
+    }
+
     void LowerPrintStmt(const ast::PrintStmt& stmt) {
         Require(stmt.value != nullptr, "PrintStmt missing value");
         Emit<PrintInst>(LowerExpr(*stmt.value));
     }
 
     Program                                                program_;
-    std::uint32_t                                          next_var_id_  = 1;
-    std::uint32_t                                          next_temp_id_ = 0;
+    std::uint32_t                                          next_var_id_   = 1;
+    std::uint32_t                                          next_temp_id_  = 0;
+    std::uint32_t                                          next_label_id_ = 0;
     std::unordered_map<const ast::VarDecl*, std::uint32_t> vars_;
 };
 

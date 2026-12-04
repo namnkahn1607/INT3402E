@@ -1,5 +1,6 @@
 #include "ir/lowering.h"
 
+#include <concepts>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -51,7 +52,11 @@ public:
     }
 
 private:
-    void Emit(Instruction inst) { program_.instructions.push_back(std::move(inst)); }
+    template <typename Inst, typename... Args>
+        requires std::constructible_from<Instruction, std::in_place_type_t<Inst>, Args...>
+    void Emit(Args&&... args) {
+        program_.instructions.emplace_back(std::in_place_type<Inst>, std::forward<Args>(args)...);
+    }
 
     Temp NextTemp() {
         Require(next_temp_id_ < std::numeric_limits<std::uint32_t>::max(),
@@ -89,10 +94,7 @@ private:
                 auto       lhs = LowerExpr(*bin.lhs);
                 auto       rhs = LowerExpr(*bin.rhs);
                 const Temp dst = NextTemp();
-                Emit(BinOpInst{.dst = dst,
-                               .op  = LowerBinOp(bin.op),
-                               .lhs = std::move(lhs),
-                               .rhs = std::move(rhs)});
+                Emit<BinOpInst>(dst, LowerBinOp(bin.op), std::move(lhs), std::move(rhs));
                 return dst;
             }
         }
@@ -117,7 +119,7 @@ private:
 
     void LowerPrintStmt(const ast::PrintStmt& stmt) {
         Require(stmt.value != nullptr, "PrintStmt missing value");
-        Emit(PrintInst{LowerExpr(*stmt.value)});
+        Emit<PrintInst>(LowerExpr(*stmt.value));
     }
 
     Program                                                program_;

@@ -1,1 +1,3 @@
-add_module(ir SOURCES tac_reader.cpp DEPS_PUBLIC INT3402E::common)
+add_module(ir
+    SOURCES tac_reader.cpp lowering.cpp
+    DEPS_PUBLIC INT3402E::common INT3402E::ast)

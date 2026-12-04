@@ -5,6 +5,7 @@ gtest_discover_tests(tac_reader_test PROPERTIES TIMEOUT 10)
 add_executable(lowering_test
     control_flow_lowering_test.cpp
     expr_lowering_test.cpp
+    integration_lowering_test.cpp
     stmt_lowering_test.cpp)
 target_link_libraries(lowering_test PRIVATE
     INT3402E::ir

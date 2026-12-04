@@ -58,6 +58,19 @@ private:
         program_.instructions.emplace_back(std::in_place_type<Inst>, std::forward<Args>(args)...);
     }
 
+    std::uint32_t NextVarId() {
+        Require(next_var_id_ < std::numeric_limits<std::uint32_t>::max(),
+                "TAC variable counter overflow");
+        return next_var_id_++;
+    }
+
+    Var RegisterVar(const ast::VarDecl& decl) {
+        const auto id            = NextVarId();
+        const auto [_, inserted] = vars_.emplace(&decl, id);
+        Require(inserted, "VarDecl lowered more than once");
+        return Var{.name = decl.name, .id = id};
+    }
+
     Temp NextTemp() {
         Require(next_temp_id_ < std::numeric_limits<std::uint32_t>::max(),
                 "TAC temp counter overflow");
@@ -103,12 +116,18 @@ private:
 
     void LowerStmt(const ast::Stmt& stmt) {
         switch (stmt.kind) {
+            case ast::StmtKind::Compound:
+                LowerCompoundStmt(dynamic_cast<const ast::CompoundStmt&>(stmt));
+                return;
+            case ast::StmtKind::Decl:
+                LowerDeclStmt(dynamic_cast<const ast::DeclStmt&>(stmt));
+                return;
+            case ast::StmtKind::Assign:
+                LowerAssignStmt(dynamic_cast<const ast::AssignStmt&>(stmt));
+                return;
             case ast::StmtKind::Print:
                 LowerPrintStmt(dynamic_cast<const ast::PrintStmt&>(stmt));
                 return;
-            case ast::StmtKind::Compound:
-            case ast::StmtKind::Decl:
-            case ast::StmtKind::Assign:
             case ast::StmtKind::If:
             case ast::StmtKind::DoWhile:
             case ast::StmtKind::For:
@@ -117,12 +136,50 @@ private:
         Ice("unhandled ast::StmtKind in IR lowering");
     }
 
+    void LowerCompoundStmt(const ast::CompoundStmt& stmt) {
+        for (const auto& child : stmt.body) {
+            Require(child != nullptr, "CompoundStmt has null child");
+            LowerStmt(*child);
+        }
+    }
+
+    void LowerDeclStmt(const ast::DeclStmt& stmt) {
+        Require(stmt.decl != nullptr, "DeclStmt missing decl");
+        switch (stmt.decl->kind) {
+            case ast::DeclKind::Var:
+                LowerVarDecl(dynamic_cast<const ast::VarDecl&>(*stmt.decl));
+                return;
+        }
+        Ice("unhandled ast::DeclKind in IR lowering");
+    }
+
+    void LowerVarDecl(const ast::VarDecl& decl) {
+        if (decl.init == nullptr) {
+            Emit<CopyInst>(RegisterVar(decl), Int{0});
+            return;
+        }
+        // Lower the initializer before registering `decl` so any unrejected
+        // self-reference triggers `LookupVar`'s unregistered-declaration ICE.
+        auto value = LowerExpr(*decl.init);
+        Emit<CopyInst>(RegisterVar(decl), std::move(value));
+    }
+
+    void LowerAssignStmt(const ast::AssignStmt& stmt) {
+        Require(stmt.target != nullptr, "AssignStmt missing target");
+        Require(stmt.value != nullptr, "AssignStmt missing value");
+        Require(stmt.target->resolved_type.has_value(),
+                "AssignStmt target missing sema resolved_type");
+        auto value = LowerExpr(*stmt.value);
+        Emit<CopyInst>(LookupVar(stmt.target->resolved_decl), std::move(value));
+    }
+
     void LowerPrintStmt(const ast::PrintStmt& stmt) {
         Require(stmt.value != nullptr, "PrintStmt missing value");
         Emit<PrintInst>(LowerExpr(*stmt.value));
     }
 
     Program                                                program_;
+    std::uint32_t                                          next_var_id_  = 1;
     std::uint32_t                                          next_temp_id_ = 0;
     std::unordered_map<const ast::VarDecl*, std::uint32_t> vars_;
 };

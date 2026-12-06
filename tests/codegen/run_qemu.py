@@ -2,7 +2,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 import signal
 import subprocess
 import sys
@@ -11,23 +10,6 @@ import tempfile
 
 EXECUTION_TIMEOUT = 30
 LOOP_TIMEOUT = 5
-
-
-def build_source(compiler, source, directory):
-    assembly = directory / "program.s"
-    obj = directory / "program.o"
-    executable = directory / "program"
-
-    with assembly.open("wb") as output:
-        subprocess.run([compiler, "-S", source], stdout=output, check=True, timeout=10)
-    subprocess.run(["llvm-mc", "-triple=riscv32-unknown-linux-gnu", "-mattr=+m",
-                    "-filetype=obj", assembly, "-o", obj], check=True, timeout=10)
-    subprocess.run(["ld.lld", "-m", "elf32lriscv", obj, "-o", executable],
-                   check=True, timeout=10)
-    qemu = shutil.which("qemu-riscv32") or shutil.which("qemu-riscv32-static")
-    if qemu is None:
-        raise RuntimeError("qemu-riscv32 or qemu-riscv32-static is required")
-    return [qemu, executable]
 
 
 def run_case(command, expected, directory):
@@ -60,11 +42,9 @@ def run_case(command, expected, directory):
 def main():
     parser = argparse.ArgumentParser(description="Run an RV32IM fixture in QEMU.")
     parser.add_argument("compiler", type=Path)
-    parser.add_argument("fixture", type=Path, nargs="?", help="TAC file (defaults to a long branch test)")
-    parser.add_argument("--source", action="store_true", help="Compile a MiniC++ fixture with -S")
+    parser.add_argument("fixture", type=Path, nargs="?",
+                        help="MiniC++ or TAC fixture (defaults to a long branch test)")
     args = parser.parse_args()
-    if args.source and args.fixture is None:
-        parser.error("--source requires a MiniC++ fixture")
 
     source = args.fixture
     name = source.stem if source is not None else "far_branch"
@@ -75,16 +55,14 @@ def main():
             if source is None:
                 mode = "--execute"
                 source = directory / "far_branch.tac"
-                # Each copy emits four 4-byte instructions, placing L0 beyond JAL's range.
-                source.write_text("ifFalse 0 goto L0\n" + "t0 = 1\n" * 70_000
+                # Allow as little as one 4-byte instruction per copy and still exceed JAL's range.
+                source.write_text("ifFalse 0 goto L0\n" + "t0 = 1\nt0 = 2\n" * 135_000
                                   + "print 99\nL0:\nprint 42\n", encoding="ascii")
                 expected = {"stdout": "42\n", "exit_code": 0}
             else:
                 expected = json.loads(source.with_suffix(".expected").read_text(encoding="utf-8"))
-            command = (build_source(args.compiler, source, directory) if args.source
-                       else [args.compiler, mode, source])
-            run_case(command, expected, directory)
-    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            run_case([args.compiler, mode, source], expected, directory)
+    except (OSError, RuntimeError, ValueError, KeyError) as error:
         print(f"FAIL {name}: {error}", file=sys.stderr)
         return 1
     return 0

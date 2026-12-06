@@ -39,6 +39,16 @@ std::string FormatVar(const Var& var) { return var.name + '.' + std::to_string(v
 
 std::string FormatTemp(Temp temp) { return 't' + std::to_string(temp.id); }
 
+std::string FormatLabel(Label label) { return 'L' + std::to_string(label.id); }
+
+bool ShouldBranch(BranchCond cond, std::int32_t value) {
+    switch (cond) {
+        case BranchCond::IfFalse: return value == 0;
+        case BranchCond::IfTrue: return value != 0;
+    }
+    Ice("unhandled BranchCond in TAC interpreter");
+}
+
 bool WriteDecimalLine(std::int32_t value, std::ostream& out) {
     std::array<char, 16> buffer{};
     const auto [ptr, ec] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
@@ -69,6 +79,8 @@ public:
         : program_{program}, out_{out}, options_{options} {}
 
     InterpretResult Run() {
+        if (auto err = IndexAndValidateLabels()) return *err;
+
         std::size_t   pc    = 0;
         std::uint64_t steps = 0;
 
@@ -148,9 +160,25 @@ public:
                             return;
                         }
                         ++pc;
-                    } else if constexpr (std::is_same_v<T, GotoInst> ||
-                                         std::is_same_v<T, CondGotoInst>) {
-                        Ice("control-flow instructions not yet implemented in TAC interpreter");
+                    } else if constexpr (std::is_same_v<T, GotoInst>) {
+                        pc = labels_.at(inst.target.id);
+                    } else if constexpr (std::is_same_v<T, CondGotoInst>) {
+                        std::string error_message;
+                        const auto  val = ReadOperand(inst.value, error_message);
+                        if (!val) {
+                            failure = InterpretResult{
+                                .status         = InterpretStatus::UninitializedRead,
+                                .steps_executed = steps,
+                                .pc             = pc,
+                                .message        = std::move(error_message),
+                            };
+                            return;
+                        }
+                        if (ShouldBranch(inst.cond, *val)) {
+                            pc = labels_.at(inst.target.id);
+                        } else {
+                            ++pc;
+                        }
                     }
                 },
                 program_.instructions[pc]);
@@ -168,6 +196,42 @@ public:
     }
 
 private:
+    std::optional<InterpretResult> IndexAndValidateLabels() {
+        for (std::size_t idx = 0; idx < program_.instructions.size(); ++idx) {
+            if (const auto* label_inst = std::get_if<LabelInst>(&program_.instructions[idx])) {
+                const auto [_, inserted] = labels_.try_emplace(label_inst->label.id, idx);
+                if (!inserted) {
+                    return InterpretResult{
+                        .status         = InterpretStatus::DuplicateLabel,
+                        .steps_executed = 0,
+                        .pc             = idx,
+                        .message = "duplicate TAC label '" + FormatLabel(label_inst->label) + "'",
+                    };
+                }
+            }
+        }
+
+        for (std::size_t idx = 0; idx < program_.instructions.size(); ++idx) {
+            std::optional<Label> target;
+            if (const auto* goto_inst = std::get_if<GotoInst>(&program_.instructions[idx])) {
+                target = goto_inst->target;
+            } else if (const auto* cond_inst =
+                           std::get_if<CondGotoInst>(&program_.instructions[idx])) {
+                target = cond_inst->target;
+            }
+            if (target && !labels_.contains(target->id)) {
+                return InterpretResult{
+                    .status         = InterpretStatus::UndefinedLabel,
+                    .steps_executed = 0,
+                    .pc             = idx,
+                    .message        = "undefined TAC label '" + FormatLabel(*target) + "'",
+                };
+            }
+        }
+
+        return std::nullopt;
+    }
+
     std::optional<std::int32_t> ReadOperand(const Operand& operand,
                                             std::string&   error_message) const {
         return std::visit(
@@ -214,6 +278,7 @@ private:
     InterpretOptions                                options_;
     std::unordered_map<Var, std::int32_t, VarHash>  vars_;
     std::unordered_map<std::uint32_t, std::int32_t> temps_;
+    std::unordered_map<std::uint32_t, std::size_t>  labels_;
 };
 
 }  // namespace

@@ -57,8 +57,6 @@ ReadCountMap CountReads(const ir::Program& program) {
     return reads;
 }
 
-bool RunCopyFusion(ir::Program& /*program*/, RewriteBudget& /*budget*/) { return false; }
-
 }  // namespace detail
 
 namespace {

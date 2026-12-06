@@ -1,4 +1,4 @@
-# C++ to RISC-V compiler
+# C/C++ subset to RISC-V compiler
 
 ## Quick start
 
@@ -31,7 +31,7 @@ cmake --build --preset debug --parallel
 ctest --preset debug
 ```
 
-Pass a MiniC++ source file to print its RV32IM assembly body to stdout. The
+Pass a C/C++ source file to print its RV32IM assembly body to stdout. The
 body includes code and storage slots. It omits the Linux entry point, exit
 sequence and print runtime definition. Use `-x` when you want to run the program.
 
@@ -55,7 +55,7 @@ status `0`. Execution uses `llvm-mc`, `ld.lld` and `qemu-riscv32` (or
 ```
 
 The inspection modes print the token stream, AST or textual TAC respectively.
-Assembly and inspection modes read MiniC++ from stdin if the path is omitted.
+Assembly and inspection modes read C/C++ from stdin if the path is omitted.
 Diagnostics go to stderr. Use one mode per invocation and put `--` before a
 filename that begins with a dash. See [docs/CLI.md](docs/CLI.md) for the full
 CLI specification.
@@ -120,13 +120,13 @@ an expected five-second timeout.
 The same suite runs each source corpus fixture through `-x` and compares
 QEMU output and exit status with its `.expected`.
 
-## MiniC++ source corpus
+## Source corpus
 
-The [source corpus](tests/corpus) pairs MiniC++ `.cpp` files with JSON
-`.expected` files containing `stdout` and `exit_code`. The g++ oracle wraps
-each fixture in `main`, supplies `print` overloads for `int` and `bool`, and
-compiles with `-fwrapv` to match TAC's signed arithmetic. Corpus cases use
-defined C++ behavior and avoid implicit conversions between `int` and `bool`,
+The [source corpus](tests/corpus) pairs `.cpp` files with JSON `.expected`
+files containing `stdout` and `exit_code`. The g++ oracle wraps each fixture in
+`main`, supplies `print` overloads for `int` and `bool`, and compiles with
+`-fwrapv` to match TAC's signed arithmetic. Corpus cases use defined C/C++
+behavior and avoid implicit conversions between `int` and `bool`, 
 unparenthesized comparison chains, and decimal literals with leading zeroes.
 
 Run the oracle checks with `ctest --preset debug -L oracle` after configuring

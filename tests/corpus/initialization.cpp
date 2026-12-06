@@ -1,6 +1,6 @@
-int n;
+int  n;
 bool flag;
-n = 2;
+n    = 2;
 flag = n == 2;
 print(n);
 print(flag);

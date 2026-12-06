@@ -3,7 +3,16 @@ target_link_libraries(tac_reader_test PRIVATE INT3402E::ir int3402e_options GTes
 gtest_discover_tests(tac_reader_test PROPERTIES TIMEOUT 10)
 
 add_executable(tac_interpreter_test tac_interpreter_test.cpp)
-target_link_libraries(tac_interpreter_test PRIVATE INT3402E::ir int3402e_options GTest::gtest_main)
+target_link_libraries(tac_interpreter_test PRIVATE
+    INT3402E::ir
+    INT3402E::sema
+    INT3402E::parser
+    INT3402E::lexer
+    int3402e_options
+    GTest::gtest_main)
+target_compile_definitions(tac_interpreter_test PRIVATE
+    INT3402E_CORPUS_DIR="${PROJECT_SOURCE_DIR}/tests/corpus"
+    INT3402E_TAC_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/codegen/tac")
 gtest_discover_tests(tac_interpreter_test PROPERTIES TIMEOUT 10)
 
 add_executable(tac_printer_test tac_printer_test.cpp)

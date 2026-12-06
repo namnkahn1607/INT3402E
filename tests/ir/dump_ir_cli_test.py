@@ -40,6 +40,7 @@ def main(compiler):
 
         (directory / source).write_bytes(valid_program)
         (directory / "empty.cpp").write_bytes(b"")
+        (directory / "empty.tac").write_bytes(b"")
         (directory / "syntax_err.cpp").write_text(
             "int x = ;\nprint(x);\n", encoding="ascii"
         )
@@ -51,35 +52,46 @@ def main(compiler):
         )
 
         for args in (
-            ("--dump-ast", "--dump-ir", source),
-            ("--dump-ir", "--dump-ast", source),
-            ("--dump-ir", "-x", source),
-            ("--dump-ir", "--execute", source),
-            ("--dump-ir", "--dump-ir", source),
-            ("--dump-ir", "a.cpp", "b.cpp"),
+            ("--dump-ir", source),
+            ("--dump-ast", "--dump-tac", source),
+            ("--dump-tac", "--dump-ast", source),
+            ("--dump-tac", "-x", source),
+            ("--dump-tac", "--execute", source),
+            ("--dump-tac", "--dump-tac", source),
+            ("--dump-tac", "a.cpp", "b.cpp"),
+            ("-O0", "-O1", "--dump-tac", source),
+            ("-O1", "-O1", "--dump-tac", source),
+            ("--dump-tac", "empty.tac"),
+            ("--dump-ast", "-O0", source),
+            ("--dump-ast", "-O1", source),
+            ("--dump-token", "-O0", source),
+            ("--dump-token", "-O1", source),
         ):
             check(run(*args), 1, diagnostic=b"Usage:")
 
-        check(run("--dump-ir", "missing.cpp"), 1, diagnostic=b"cannot open source")
-        check(run("--dump-ir", "--", source), 0, stdout=expected_tac)
-        check(run("--dump-ir", stdin=valid_program), 0, stdout=expected_tac)
-        check(run("--dump-ir", "empty.cpp"), 0, stdout=b"")
-        check(run("--dump-ir"), 0, stdout=b"")
+        check(run("--dump-tac", "missing.cpp"), 1, diagnostic=b"cannot open source")
+        check(run("--dump-tac", "--", source), 0, stdout=expected_tac)
+        check(run("--dump-tac", "-O0", "--", source), 0, stdout=expected_tac)
+        check(run("--dump-tac", "-O1", "--", source), 0, stdout=b"print 3\n")
+        check(run("-O1", "--dump-tac", stdin=valid_program), 0, stdout=b"print 3\n")
+        check(run("--dump-tac", stdin=valid_program), 0, stdout=expected_tac)
+        check(run("--dump-tac", "empty.cpp"), 0, stdout=b"")
+        check(run("--dump-tac"), 0, stdout=b"")
 
         check(
-            run("--dump-ir", "syntax_err.cpp"),
+            run("--dump-tac", "syntax_err.cpp"),
             1,
             diagnostic=b"expected an expression",
             forbidden=(b"use of undeclared identifier", b"ICE:"),
         )
         check(
-            run("--dump-ir", "lex_parse_err.cpp"),
+            run("--dump-tac", "lex_parse_err.cpp"),
             1,
             diagnostic=b"expected an expression",
             forbidden=(b"use of undeclared identifier", b"ICE:"),
         )
         check(
-            run("--dump-ir", "sema_err.cpp"),
+            run("--dump-tac", "sema_err.cpp"),
             1,
             diagnostic=b"use of undeclared identifier 'y'",
             forbidden=(b"ICE:",),

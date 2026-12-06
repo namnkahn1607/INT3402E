@@ -53,6 +53,11 @@ def main():
         nargs="?",
         help="MiniC++ or TAC fixture (defaults to a long branch test)",
     )
+    parser.add_argument(
+        "--opt",
+        choices=("O0", "O1"),
+        help="Optimization flag to pass when executing a source fixture",
+    )
     args = parser.parse_args()
 
     source = args.fixture
@@ -76,7 +81,11 @@ def main():
                 expected = json.loads(
                     source.with_suffix(".expected").read_text(encoding="utf-8")
                 )
-            run_case([args.compiler, mode, source], expected, directory)
+            command = [args.compiler, mode]
+            if args.opt is not None:
+                command.append(f"-{args.opt}")
+            command.append(source)
+            run_case(command, expected, directory)
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         print(f"FAIL {name}: {error}", file=sys.stderr)
         return 1

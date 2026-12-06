@@ -61,8 +61,27 @@ def main(compiler):
             if wrapper in emitted.stdout:
                 raise AssertionError(f"unexpected {wrapper!r} in assembly fragment")
         check(emitted, 0, stdout=emitted.stdout)
+        check(run("-O0", "--", cpp), 0, stdout=emitted.stdout)
         check(run(stdin=source_program), 0, stdout=emitted.stdout)
+
+        optimized = run("-O1", "--", cpp)
+        check(optimized, 0, stdout=optimized.stdout)
+        for fragment in (b"    .text\n", b"    li a0, 42\n", b"call __print_int\n"):
+            if fragment not in optimized.stdout:
+                raise AssertionError(
+                    f"missing {fragment!r} in -O1 assembly: {optimized.stdout!r}"
+                )
+        for unoptimized in (b"    mul ", b".Lslot_var_x.1:"):
+            if unoptimized in optimized.stdout:
+                raise AssertionError(
+                    f"unexpected {unoptimized!r} in -O1 assembly: {optimized.stdout!r}"
+                )
+
         check(run("-S", "--", cpp), 1, diagnostic=b"Usage:")
+        check(run("--dump-ir", "--", cpp), 1, diagnostic=b"Usage:")
+        check(run("-O0", "-O1", "--", cpp), 1, diagnostic=b"Usage:")
+        check(run("--dump-token", "-O1", "--", cpp), 1, diagnostic=b"Usage:")
+        check(run("--dump-ast", "-O1", "--", cpp), 1, diagnostic=b"Usage:")
         check(run("--dump-token", "-execute", "--", cpp), 1, diagnostic=b"Usage:")
         check(
             run(stdin=b"print(010);\n"), 1, diagnostic=b"leading-zero integer literal"
@@ -88,11 +107,26 @@ def main(compiler):
         source = "-fixture with spaces.tac"
         (directory / source).write_text("print 42\n", encoding="ascii")
         (directory / "invalid.tac").write_text("goto L0\n", encoding="ascii")
+
+        tac_asm = run("--", source)
+        check(tac_asm, 0, stdout=tac_asm.stdout)
+        if b"    .text\n" not in tac_asm.stdout or b"call __print_int\n" not in tac_asm.stdout:
+            raise AssertionError(f"missing .tac assembly fragment output: {tac_asm.stdout!r}")
+        if b"_start" in tac_asm.stdout or b"ecall" in tac_asm.stdout:
+            raise AssertionError(f"unexpected wrapper in .tac fragment: {tac_asm.stdout!r}")
+
         for args in (
             ("-x",),
             ("--execute", "a.tac", "b.tac"),
             ("--dump-ast", "-x", source),
             ("-x", "--execute", source),
+            ("-O0", "--", source),
+            ("-O1", "--", source),
+            ("-x", "-O0", "--", source),
+            ("-x", "-O1", "--", source),
+            ("--dump-token", "--", source),
+            ("--dump-ast", "--", source),
+            ("--dump-tac", "--", source),
         ):
             check(run(*args), 1, diagnostic=b"Usage:")
         check(run("-x", "missing.tac"), 1, diagnostic=b"cannot open source")
@@ -112,6 +146,8 @@ def main(compiler):
         write_tool(tools / "qemu-riscv32-static", "printf 'guest\\n'\nexit 37")
         check(run("--execute", "--", source), 37, stdout=b"guest\n")
         check(run("-execute", "--", cpp), 37, stdout=b"guest\n")
+        check(run("-O1", "-execute", "--", cpp), 37, stdout=b"guest\n")
+        check(run("-x", "-O1", "--", cpp), 37, stdout=b"guest\n")
 
         write_tool(tools / "ld.lld", "exit 9")
         check(run("-x", "--", source), 1, diagnostic=b"RV32IM link failed")

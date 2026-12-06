@@ -1,5 +1,7 @@
+#include <cstdint>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -8,40 +10,50 @@
 #include "codegen/execute.h"
 #include "common/diagnostic.h"
 #include "common/source.h"
+#include "ir/lowering.h"
+#include "ir/tac_printer.h"
 #include "ir/tac_reader.h"
 #include "lexer/lexer.h"
 #include "parser/parser.h"
+#include "sema/sema.h"
 
 namespace {
+
+enum class Mode : std::uint8_t { DumpAst, DumpIr, Execute };
+
 int Usage() {
-    std::cerr << "Usage: int3402e [--dump-ast] [source-file]\n"
+    std::cerr << "Usage: int3402e [--dump-ast|--dump-ir] [--] [source-file]\n"
                  "       int3402e (-x|--execute) [--] file.tac\n";
     return 1;
 }
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    bool        dump_ast    = false;
-    bool        execute     = false;
-    bool        positional  = false;
-    const char* source_file = nullptr;
+    std::optional<Mode> mode;
+    bool                positional  = false;
+    const char*         source_file = nullptr;
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
         if (!positional && arg == "--") {
             positional = true;
         } else if (!positional && arg == "--dump-ast") {
-            dump_ast = true;
+            if (mode) return Usage();
+            mode = Mode::DumpAst;
+        } else if (!positional && arg == "--dump-ir") {
+            if (mode) return Usage();
+            mode = Mode::DumpIr;
         } else if (!positional && (arg == "-x" || arg == "--execute")) {
-            if (execute) return Usage();
-            execute = true;
+            if (mode) return Usage();
+            mode = Mode::Execute;
         } else if (source_file == nullptr) {
             source_file = argv[i];
         } else {
             return Usage();
         }
     }
-    if (execute && (dump_ast || source_file == nullptr)) return Usage();
+    if (mode == Mode::Execute && source_file == nullptr) return Usage();
 
     common::DiagnosisEngine diag;
 
@@ -62,7 +74,7 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    if (execute) {
+    if (mode == Mode::Execute) {
         const auto program = ir::ReadTac(source, diag);
         if (!program) {
             diag.Print();
@@ -75,13 +87,34 @@ int main(int argc, char* argv[]) {
     lexer::Lexer lex{diag};
     const auto   tokens = lex.Tokenize(source);
 
-    if (dump_ast) {
+    if (mode == Mode::DumpAst || mode == Mode::DumpIr) {
         parser::Parser parser{source, tokens, diag};
         auto           result = parser.ParseTranslationUnit();
+        if (mode == Mode::DumpAst) {
+            diag.Print();
+            diag.Summarize();
+            if (diag.HasErrors()) return 1;
+            ast::DumpAst(*result, std::cout);
+            return 0;
+        }
+
+        // Parser recovery drops malformed statements; halt before sema to avoid
+        // phantom undeclared-identifier cascades.
+        if (diag.HasErrors()) {
+            diag.Print();
+            diag.Summarize();
+            return 1;
+        }
+
+        sema::SemanticAnalyzer analyzer{diag};
+        analyzer.Analyze(*result);
         diag.Print();
         diag.Summarize();
+        // Lowering assumes populated AST annotations as preconditions.
         if (diag.HasErrors()) return 1;
-        ast::DumpAst(*result, std::cout);
+
+        const auto program = ir::Lower(*result);
+        ir::PrintTac(program, std::cout);
         return 0;
     }
 

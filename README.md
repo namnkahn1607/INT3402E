@@ -37,13 +37,16 @@ sequence and print runtime definition. Use `-x` when you want to run the program
 
 ```sh
 ./build/debug/src/int3402e tests/corpus/documented.cpp
-./build/debug/src/int3402e tests/corpus/documented.cpp > /tmp/documented.s
+./build/debug/src/int3402e -O1 tests/corpus/documented.cpp > /tmp/documented.s
 ./build/debug/src/int3402e -x tests/corpus/documented.cpp
+./build/debug/src/int3402e -O1 -x tests/corpus/documented.cpp
 ```
 
+`-O1` enables the TAC optimization pass (default `-O0`) for source inputs.
 `-x` and `-execute` (also spelled `--execute`) build and run the full executable
 on QEMU and return the guest's exit code. They take one source file or one
-`.tac` file. The example above prints two lines containing `10` and exits with
+`.tac` file (`.tac` files enter before codegen and also work in default assembly
+mode). The example above prints two lines containing `10` and exits with
 status `0`. Execution uses `llvm-mc`, `ld.lld` and `qemu-riscv32` (or
 `qemu-riscv32-static`) in `PATH`.
 
@@ -54,12 +57,14 @@ status `0`. Execution uses `llvm-mc`, `ld.lld` and `qemu-riscv32` (or
 The inspection modes print the token stream, AST or textual TAC respectively.
 Assembly and inspection modes read MiniC++ from stdin if the path is omitted.
 Diagnostics go to stderr. Use one mode per invocation and put `--` before a
-filename that begins with a dash.
+filename that begins with a dash. See [docs/CLI.md](docs/CLI.md) for the full
+CLI specification.
 
 ```sh
 ./build/debug/src/int3402e --dump-token tests/corpus/documented.cpp
 ./build/debug/src/int3402e --dump-ast tests/corpus/documented.cpp
-./build/debug/src/int3402e --dump-ir tests/corpus/documented.cpp
+./build/debug/src/int3402e --dump-tac tests/corpus/documented.cpp
+./build/debug/src/int3402e --dump-tac -O1 tests/corpus/documented.cpp
 printf 'print(42);\n' | ./build/debug/src/int3402e
 ```
 
@@ -136,6 +141,7 @@ Module                 | Pipeline
 [parser](src/parser)   | Token stream -> AST
 [sema](src/sema)       | Semantic analysis / AST type checking
 [ir](src/ir)           | Intermediate representation
+[opt](src/opt)         | TAC → TAC optimization passes
 [codegen](src/codegen) | IR -> RISC-V assembly
 [common](src/common)   | Shared utility: diagnostic, reporting...
 

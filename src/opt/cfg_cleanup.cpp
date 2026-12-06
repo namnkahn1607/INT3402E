@@ -1,5 +1,3 @@
-#include "pass_internal.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -7,6 +5,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include "pass_internal.h"
 
 namespace opt::detail {
 namespace {
@@ -20,7 +20,7 @@ bool RemoveUnreferencedLabels(ir::Program& program, RewriteBudget& budget) {
             [&referenced](const auto& node) {
                 using T = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<T, ir::GotoInst> ||
-                                     std::is_same_v<T, ir::CondGotoInst>) {
+                              std::is_same_v<T, ir::CondGotoInst>) {
                     referenced.insert(node.target.id);
                 }
             },

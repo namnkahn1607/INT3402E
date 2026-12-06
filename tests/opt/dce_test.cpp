@@ -1,5 +1,3 @@
-#include "opt/optimize.h"
-
 #include <gtest/gtest.h>
 
 #include <cstddef>
@@ -9,6 +7,7 @@
 #include <string_view>
 
 #include "ir/tac_interpreter.h"
+#include "opt/optimize.h"
 #include "opt_test_helper.h"
 
 namespace opt {
@@ -31,7 +30,7 @@ std::string RunAndCheckDce(std::string_view input) {
 }
 
 TEST(DceTest, EliminatesCascadingDeadChainsToFixpoint) {
-    constexpr auto kInput = R"(live.1 = 7
+    constexpr auto kInput  = R"(live.1 = 7
 a.1 = 1
 b.2 = add a.1 2
 c.3 = mul b.2 a.1
@@ -47,7 +46,7 @@ print live.1
 }
 
 TEST(DceTest, EliminatesUnreadMultiDefsAndPreservesFlowInsensitiveReadDefs) {
-    constexpr auto kInput = R"(dead.1 = 1
+    constexpr auto kInput    = R"(dead.1 = 1
 dead.1 = 2
 y.2 = 10
 y.2 = 20
@@ -61,7 +60,7 @@ print y.2
 }
 
 TEST(DceTest, PreservesPrintCondGotoOperandsAndLabels) {
-    constexpr auto kInput = R"(flag.1 = 1
+    constexpr auto kInput    = R"(flag.1 = 1
 val.2 = 42
 dead.3 = 99
 ifFalse flag.1 goto L0
@@ -92,7 +91,7 @@ print 7
 }
 
 TEST(DceTest, DistinguishesCollidingVariableTokensAndTemps) {
-    constexpr auto kInput = R"(a.0 = 1
+    constexpr auto kInput    = R"(a.0 = 1
 a0.0 = 2
 t0 = 3
 print a0.0

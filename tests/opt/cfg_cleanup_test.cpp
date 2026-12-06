@@ -1,5 +1,3 @@
-#include "opt/optimize.h"
-
 #include <gtest/gtest.h>
 
 #include <cstddef>
@@ -9,6 +7,7 @@
 #include <string_view>
 
 #include "ir/tac_interpreter.h"
+#include "opt/optimize.h"
 #include "opt_test_helper.h"
 
 namespace opt {
@@ -113,7 +112,7 @@ print 1
 }
 
 TEST(CfgCleanupTest, IteratesLocalFixpointWhenDeletingUnreachableBranchFreesAnotherLabel) {
-    constexpr auto kInput = R"(goto L2
+    constexpr auto kInput  = R"(goto L2
 ifFalse c.1 goto L0
 L0:
 print 1

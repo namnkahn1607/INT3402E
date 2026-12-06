@@ -1,8 +1,8 @@
-#include "pass_internal.h"
-
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include "pass_internal.h"
 
 namespace opt::detail {
 namespace {

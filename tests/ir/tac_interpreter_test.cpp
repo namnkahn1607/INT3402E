@@ -20,6 +20,7 @@
 #include "common/diagnostic.h"
 #include "common/source.h"
 #include "ir/tac.h"
+#include "ir/tac_eval.h"
 #include "ir/tac_reader.h"
 #include "lowering_test_helper.h"
 
@@ -808,6 +809,96 @@ TEST(TacInterpreterTest, MatchesExpectedForAllStandaloneTacFixtures) {
             EXPECT_EQ(res.status, InterpretStatus::Ok) << res.message;
         }
         EXPECT_EQ(out.str(), expected->stdout_text);
+    }
+}
+
+TEST(TacEvalTest, EvaluatesWrappingArithmeticAndSignedComparisons) {
+    constexpr auto kMinInt = std::numeric_limits<std::int32_t>::min();
+    constexpr auto kMaxInt = std::numeric_limits<std::int32_t>::max();
+
+    EXPECT_EQ(EvalBinOp(BinOp::Add, kMaxInt, 1), kMinInt);
+    EXPECT_EQ(EvalBinOp(BinOp::Add, kMinInt, -1), kMaxInt);
+    EXPECT_EQ(EvalBinOp(BinOp::Add, kMinInt, kMinInt), 0);
+
+    EXPECT_EQ(EvalBinOp(BinOp::Mul, 65536, 65536), 0);
+    EXPECT_EQ(EvalBinOp(BinOp::Mul, 1073741824, 2), kMinInt);
+    EXPECT_EQ(EvalBinOp(BinOp::Mul, kMinInt, -1), kMinInt);
+    EXPECT_EQ(EvalBinOp(BinOp::Mul, -3, 7), -21);
+
+    EXPECT_EQ(EvalBinOp(BinOp::Eq, kMinInt, kMinInt), 1);
+    EXPECT_EQ(EvalBinOp(BinOp::Eq, kMinInt, kMaxInt), 0);
+
+    EXPECT_EQ(EvalBinOp(BinOp::Gt, kMaxInt, kMinInt), 1);
+    EXPECT_EQ(EvalBinOp(BinOp::Gt, kMinInt, kMaxInt), 0);
+    EXPECT_EQ(EvalBinOp(BinOp::Gt, 5, 5), 0);
+
+    EXPECT_EQ(EvalBinOp(BinOp::Ge, kMaxInt, kMinInt), 1);
+    EXPECT_EQ(EvalBinOp(BinOp::Ge, kMinInt, kMaxInt), 0);
+    EXPECT_EQ(EvalBinOp(BinOp::Ge, kMinInt, kMinInt), 1);
+}
+
+TEST(TacEvalTest, EvaluatesBranchConditions) {
+    constexpr auto kMinInt = std::numeric_limits<std::int32_t>::min();
+    constexpr auto kMaxInt = std::numeric_limits<std::int32_t>::max();
+
+    EXPECT_TRUE(ShouldBranch(BranchCond::IfFalse, 0));
+    EXPECT_FALSE(ShouldBranch(BranchCond::IfFalse, 1));
+    EXPECT_FALSE(ShouldBranch(BranchCond::IfFalse, -1));
+    EXPECT_FALSE(ShouldBranch(BranchCond::IfFalse, kMinInt));
+    EXPECT_FALSE(ShouldBranch(BranchCond::IfFalse, kMaxInt));
+
+    EXPECT_FALSE(ShouldBranch(BranchCond::IfTrue, 0));
+    EXPECT_TRUE(ShouldBranch(BranchCond::IfTrue, 1));
+    EXPECT_TRUE(ShouldBranch(BranchCond::IfTrue, -1));
+    EXPECT_TRUE(ShouldBranch(BranchCond::IfTrue, kMinInt));
+    EXPECT_TRUE(ShouldBranch(BranchCond::IfTrue, kMaxInt));
+}
+
+TEST(TacInterpreterTest, CountsLabelStepsSeparatelyFromExecutableSteps) {
+    const Var i{.name = "i", .id = 1};
+    {
+        const Program program{{
+            CopyInst{.dst = i, .src = Int{0}},
+            LabelInst{Label{0}},
+            BinOpInst{.dst = i, .op = BinOp::Add, .lhs = i, .rhs = Int{1}},
+            BinOpInst{.dst = Temp{0}, .op = BinOp::Gt, .lhs = Int{2}, .rhs = i},
+            CondGotoInst{.cond = BranchCond::IfTrue, .value = Temp{0}, .target = Label{0}},
+            LabelInst{Label{1}},
+            PrintInst{i},
+        }};
+        std::ostringstream out;
+        const auto         res = InterpretTac(program, out);
+        EXPECT_EQ(res.status, InterpretStatus::Ok);
+        EXPECT_EQ(res.steps_executed, 11U);
+        EXPECT_EQ(res.label_steps, 3U);
+        EXPECT_EQ(res.steps_executed - res.label_steps, 8U);
+        EXPECT_EQ(out.str(), "2\n");
+    }
+
+    {
+        const Program uninit_after_label{{
+            LabelInst{Label{0}},
+            PrintInst{i},
+        }};
+        std::ostringstream out;
+        const auto         res = InterpretTac(uninit_after_label, out);
+        EXPECT_EQ(res.status, InterpretStatus::UninitializedRead);
+        EXPECT_EQ(res.steps_executed, 1U);
+        EXPECT_EQ(res.label_steps, 1U);
+        EXPECT_EQ(res.steps_executed - res.label_steps, 0U);
+    }
+
+    {
+        const Program loop{{
+            LabelInst{Label{0}},
+            GotoInst{Label{0}},
+        }};
+        std::ostringstream out;
+        const auto         res = InterpretTac(loop, out, {.step_limit = 5});
+        EXPECT_EQ(res.status, InterpretStatus::StepLimitExceeded);
+        EXPECT_EQ(res.steps_executed, 5U);
+        EXPECT_EQ(res.label_steps, 3U);
+        EXPECT_EQ(res.steps_executed - res.label_steps, 2U);
     }
 }
 

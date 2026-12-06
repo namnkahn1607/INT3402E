@@ -26,12 +26,12 @@ AST → sema → lowering → TAC(O0) ──────► optimizer ───�
 
 The interpreter gate (Section 4) is **not** a compiler stage. It lives in the test harness and is an API precondition of `optimize()`.
 
-CLI semantics:
+CLI semantics (full specification in `docs/CLI.md`):
 
-- `-O0` is the default and the baseline. `-O1` enables the optimizer. Both apply only to `--dump-ir` and `-S`.
-- `-O0` / `-O1` combined with `-x` / `--execute`, `--dump-ast`, or lexer-only mode is rejected with `Usage()` (exit 1). Silently ignoring the flag would hide a wrong assumption about what ran.
+- `-O0` is the default and the baseline. `-O1` enables the optimizer. Both apply only to pipelines that reach `opt` on source inputs (`--dump-tac`, default RV32IM assembly fragment, and `-x`/`-execute`/`--execute` on source files).
+- `-O0` / `-O1` combined with `.tac` inputs (including `-x` on `.tac`), `--dump-ast`, or `--dump-token` is rejected with `Usage()` (exit 1). Silently ignoring the flag would hide a wrong assumption about what ran.
 - Two `-O` flags in one command line (including `-O0 -O1`) are rejected with `Usage()`, consistent with the existing mode flags.
-- `-x` / `--execute` never optimizes. The back-half standalone path stays closed so `.tac` tests exercise exactly what they contain.
+- `.tac` inputs enter directly before `codegen` and never optimize (`-x` on `.tac` keeps standalone back-half tests exercising exactly what they contain).
 - No other CLI flag is added. Debug and ablation controls live in the C++ struct `opt::OptimizeOptions` (bisect limit, per-pass enable toggles), so the CLI shape shared with the back half does not change.
 - The optimizer is a library that links against `ir` only. `codegen` does not link it. Analysis results live in side tables indexed by instruction position; no field is added to `Instruction` or `Operand`.
 
@@ -66,7 +66,7 @@ Several transformations remove a read, which can erase the trap:
 
 **Rule:** the interpreter runs on O0 TAC first, as the validity gate, and the optimizer runs only on programs that passed. Never use interp(O1) as the validity check.
 
-**Placement.** The gate belongs to the test and verification harness (S3/S4), and is a documented precondition of the `optimize()` API for standalone TAC callers. It must **not** run inside the compiler driver (`-S -O1`, `--dump-ir -O1`):
+**Placement.** The gate belongs to the test and verification harness (S3/S4), and is a documented precondition of the `optimize()` API for standalone TAC callers. It must **not** run inside the compiler driver (`-O1`, `--dump-tac -O1`, `-x -O1` on source):
 
 - It would execute the user's program at compile time, conflating compile time with run time.
 - A valid program with an infinite loop (`do {} while (true);`) or more than the step limit would fail to compile at `-O1`.
@@ -150,7 +150,7 @@ Compute `reads[slot]` = number of times the slot appears as an *operand* anywher
 
 ### 6.4 Pass D: Copy fusion
 
-`t` and `x` may each be a `VAR` or a `TEMP`. Soundness rests on the read count and adjacency, not on the kind of slot, so a single-use user variable (`int tmp = a + b; x = tmp;`) is fused as well. Trade-off: the user-declared name disappears from `--dump-ir -O1`; since names are already alpha-renamed to `<name>.<id>`, little readability is lost.
+`t` and `x` may each be a `VAR` or a `TEMP`. Soundness rests on the read count and adjacency, not on the kind of slot, so a single-use user variable (`int tmp = a + b; x = tmp;`) is fused as well. Trade-off: the user-declared name disappears from `--dump-tac -O1`; since names are already alpha-renamed to `<name>.<id>`, little readability is lost.
 
 Pattern, with the two instructions adjacent and no label between them:
 
@@ -301,8 +301,8 @@ Do not report QEMU wall-clock time: startup dominates and the number is noise. B
 | Side tables, no `tac.h` change | Annotate `Instruction` | `tac.h` blast radius stays zero; slightly clunkier analysis code |
 | Round bound proportional to program size, with proof | Fixed cap (16) | Worst case O(N²) on sequential `if` chains; the assert is justified and valid input never aborts |
 | Gate in the harness, precondition of `optimize()` | Gate inside the compiler driver | Compiler does not execute user programs; at `-O1` it cannot itself catch a lowering bug that reads an unwritten slot |
-| Copy fusion on any Place | Temps only | Simpler and fuses single-use user variables; the user name disappears from `--dump-ir -O1` |
-| Reject `-O` with `-x`/`--dump-ast`/lexer mode and duplicate `-O` | Ignore or last-flag-wins | Stricter CLI; no silently ignored flag |
+| Copy fusion on any Place | Temps only | Simpler and fuses single-use user variables; the user name disappears from `--dump-tac -O1` |
+| Reject `-O` on `.tac` / `--dump-ast` / `--dump-token` and duplicate `-O` | Ignore or last-flag-wins | Stricter CLI; no silently ignored flag |
 
 ## 12. Tier-2 Roadmap (not committed)
 

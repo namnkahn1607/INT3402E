@@ -60,14 +60,16 @@ public:
     InterpretResult Run() {
         if (auto err = IndexAndValidateLabels()) return *err;
 
-        std::size_t   pc    = 0;
-        std::uint64_t steps = 0;
+        std::size_t   pc          = 0;
+        std::uint64_t steps       = 0;
+        std::uint64_t label_steps = 0;
 
         while (pc < program_.instructions.size()) {
             if (steps >= options_.step_limit) {
                 return InterpretResult{
                     .status         = InterpretStatus::StepLimitExceeded,
                     .steps_executed = steps,
+                    .label_steps    = label_steps,
                     .pc             = pc,
                     .message        = "instruction step limit exceeded",
                 };
@@ -75,9 +77,10 @@ public:
 
             std::optional<InterpretResult> failure;
             std::visit(
-                [this, &pc, steps, &failure](const auto& inst) {
+                [this, &pc, steps, &label_steps, &failure](const auto& inst) {
                     using T = std::decay_t<decltype(inst)>;
                     if constexpr (std::is_same_v<T, LabelInst>) {
+                        ++label_steps;
                         ++pc;
                     } else if constexpr (std::is_same_v<T, CopyInst>) {
                         std::string error_message;
@@ -162,13 +165,17 @@ public:
                 },
                 program_.instructions[pc]);
 
-            if (failure) return *failure;
+            if (failure) {
+                failure->label_steps = label_steps;
+                return *failure;
+            }
             ++steps;
         }
 
         return InterpretResult{
             .status         = InterpretStatus::Ok,
             .steps_executed = steps,
+            .label_steps    = label_steps,
             .pc             = pc,
             .message        = {},
         };

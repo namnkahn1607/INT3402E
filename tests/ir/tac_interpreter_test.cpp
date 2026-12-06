@@ -2,18 +2,134 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <charconv>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <ios>
 #include <limits>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
 
+#include "common/diagnostic.h"
+#include "common/source.h"
 #include "ir/tac.h"
+#include "ir/tac_reader.h"
+#include "lowering_test_helper.h"
 
 namespace ir {
 namespace {
+
+struct ExpectedOutcome {
+    std::string        stdout_text;
+    std::optional<int> exit_code;
+};
+
+void SkipJsonWhitespace(std::string_view& input) {
+    while (!input.empty() && (input.front() == ' ' || input.front() == '\t' ||
+                              input.front() == '\r' || input.front() == '\n')) {
+        input.remove_prefix(1);
+    }
+}
+
+bool ConsumeChar(std::string_view& input, char expected) {
+    SkipJsonWhitespace(input);
+    if (input.empty() || input.front() != expected) return false;
+    input.remove_prefix(1);
+    return true;
+}
+
+std::optional<std::string> ParseJsonString(std::string_view& input) {
+    SkipJsonWhitespace(input);
+    if (input.empty() || input.front() != '"') return std::nullopt;
+    input.remove_prefix(1);
+
+    std::string result;
+    while (!input.empty()) {
+        const char ch = input.front();
+        input.remove_prefix(1);
+        if (ch == '"') return result;
+        if (ch != '\\') {
+            result.push_back(ch);
+            continue;
+        }
+        if (input.empty()) return std::nullopt;
+        const char esc = input.front();
+        input.remove_prefix(1);
+        switch (esc) {
+            case '"': result.push_back('"'); break;
+            case '\\': result.push_back('\\'); break;
+            case 'n': result.push_back('\n'); break;
+            case 'r': result.push_back('\r'); break;
+            case 't': result.push_back('\t'); break;
+            default: return std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::optional<int>> ParseJsonExitCode(std::string_view& input) {
+    SkipJsonWhitespace(input);
+    if (input.starts_with("null")) {
+        input.remove_prefix(4);
+        return std::optional<int>{std::nullopt};
+    }
+    int value            = 0;
+    const auto [ptr, ec] = std::from_chars(input.data(), input.data() + input.size(), value);
+    if (ec != std::errc{} || ptr == input.data()) return std::nullopt;
+    input.remove_prefix(static_cast<std::size_t>(ptr - input.data()));
+    return std::optional<int>{value};
+}
+
+std::optional<ExpectedOutcome> ParseExpectedJson(std::string_view input) {
+    if (!ConsumeChar(input, '{')) return std::nullopt;
+
+    std::optional<std::string>        stdout_text;
+    std::optional<std::optional<int>> exit_code;
+
+    if (!ConsumeChar(input, '}')) {
+        for (;;) {
+            const auto key = ParseJsonString(input);
+            if (!key || !ConsumeChar(input, ':')) return std::nullopt;
+            if (*key == "stdout") {
+                if (stdout_text.has_value()) return std::nullopt;
+                stdout_text = ParseJsonString(input);
+                if (!stdout_text) return std::nullopt;
+            } else if (*key == "exit_code") {
+                if (exit_code.has_value()) return std::nullopt;
+                exit_code = ParseJsonExitCode(input);
+                if (!exit_code) return std::nullopt;
+            } else {
+                return std::nullopt;
+            }
+            if (ConsumeChar(input, '}')) break;
+            if (!ConsumeChar(input, ',')) return std::nullopt;
+        }
+    }
+
+    SkipJsonWhitespace(input);
+    if (!input.empty() || !stdout_text.has_value() || !exit_code.has_value()) {
+        return std::nullopt;
+    }
+    return ExpectedOutcome{.stdout_text = std::move(*stdout_text), .exit_code = *exit_code};
+}
+
+std::vector<std::filesystem::path> ListFixtures(const char* dir, std::string_view ext) {
+    std::vector<std::filesystem::path> fixtures;
+    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+        if (entry.is_regular_file() && entry.path().extension() == ext) {
+            fixtures.push_back(entry.path());
+        }
+    }
+    std::ranges::sort(fixtures);
+    return fixtures;
+}
 
 TEST(TacInterpreterTest, EmptyProgramSucceedsEvenWithZeroStepLimit) {
     const Program empty;
@@ -580,6 +696,118 @@ TEST(TacInterpreterTest, EnforcesStepLimitOnLoopsAndPreservesPartialOutput) {
     EXPECT_EQ(short_res.status, InterpretStatus::StepLimitExceeded);
     EXPECT_EQ(short_res.steps_executed, full_res.steps_executed - 1);
     EXPECT_FALSE(short_res.message.empty());
+}
+
+TEST(TacInterpreterTest, InterpretsLoweredUninitializedDeclsShadowingAndLoops) {
+    {
+        const Program lowered =
+            ir::test::LowerSource("int x;\nbool flag;\nprint(x);\nprint(flag);\n");
+        std::ostringstream out;
+        const auto         res = InterpretTac(lowered, out);
+        EXPECT_EQ(res.status, InterpretStatus::Ok);
+        EXPECT_EQ(out.str(), "0\n0\n");
+    }
+
+    {
+        const Program      lowered = ir::test::LowerSource("print(7);\ndo {} while (true);\n");
+        std::ostringstream out;
+        const auto         res = InterpretTac(lowered, out, {.step_limit = 100});
+        EXPECT_EQ(res.status, InterpretStatus::StepLimitExceeded);
+        EXPECT_EQ(out.str(), "7\n");
+    }
+
+    {
+        constexpr auto     kSource = R"(
+int x = 2147483647 + 1;
+print(x);
+if (x == 0) {
+    print(99);
+} else {
+    int x = 5;
+    for (int i = 0; 2 > i; i = i + 1) {
+        do {
+            x = x + 1;
+        } while (7 > x);
+        print(x);
+    }
+    print(x);
+}
+print(x);
+)";
+        const Program      lowered = ir::test::LowerSource(kSource);
+        std::ostringstream out;
+        const auto         res = InterpretTac(lowered, out);
+        EXPECT_EQ(res.status, InterpretStatus::Ok);
+        EXPECT_EQ(out.str(), "-2147483648\n7\n8\n8\n-2147483648\n");
+    }
+}
+
+TEST(TacInterpreterTest, MatchesExpectedForAllLoweredCorpusFixtures) {
+    const auto fixtures = ListFixtures(INT3402E_CORPUS_DIR, ".cpp");
+    ASSERT_FALSE(fixtures.empty());
+
+    for (const auto& path : fixtures) {
+        SCOPED_TRACE(path.filename().string());
+        common::DiagnosisEngine source_diag;
+        const auto              source = common::LoadSource(path.string(), source_diag);
+        EXPECT_TRUE(source_diag.Collected().empty());
+        ASSERT_TRUE(source.has_value());
+
+        auto expected_path = path;
+        expected_path.replace_extension(".expected");
+        common::DiagnosisEngine expected_diag;
+        const auto expected_raw = common::LoadSource(expected_path.string(), expected_diag);
+        EXPECT_TRUE(expected_diag.Collected().empty());
+        ASSERT_TRUE(expected_raw.has_value());
+
+        const auto expected = ParseExpectedJson(expected_raw->text);
+        ASSERT_TRUE(expected.has_value());
+        ASSERT_EQ(expected->exit_code, 0);
+
+        const Program      lowered = ir::test::LowerSource(source->text);
+        std::ostringstream out;
+        const auto         res = InterpretTac(lowered, out);
+        EXPECT_EQ(res.status, InterpretStatus::Ok) << res.message;
+        EXPECT_EQ(out.str(), expected->stdout_text);
+    }
+}
+
+TEST(TacInterpreterTest, MatchesExpectedForAllStandaloneTacFixtures) {
+    const auto fixtures = ListFixtures(INT3402E_TAC_FIXTURE_DIR, ".tac");
+    ASSERT_FALSE(fixtures.empty());
+
+    for (const auto& path : fixtures) {
+        SCOPED_TRACE(path.filename().string());
+        common::DiagnosisEngine tac_diag;
+        const auto              source = common::LoadSource(path.string(), tac_diag);
+        EXPECT_TRUE(tac_diag.Collected().empty());
+        ASSERT_TRUE(source.has_value());
+
+        auto expected_path = path;
+        expected_path.replace_extension(".expected");
+        common::DiagnosisEngine expected_diag;
+        const auto expected_raw = common::LoadSource(expected_path.string(), expected_diag);
+        EXPECT_TRUE(expected_diag.Collected().empty());
+        ASSERT_TRUE(expected_raw.has_value());
+
+        const auto expected = ParseExpectedJson(expected_raw->text);
+        ASSERT_TRUE(expected.has_value());
+
+        common::DiagnosisEngine read_diag;
+        const auto              parsed = ReadTac(source->text, read_diag);
+        EXPECT_TRUE(read_diag.Collected().empty());
+        ASSERT_TRUE(parsed.has_value());
+
+        std::ostringstream out;
+        const auto         res = InterpretTac(*parsed, out);
+        if (!expected->exit_code.has_value()) {
+            EXPECT_EQ(res.status, InterpretStatus::StepLimitExceeded);
+        } else {
+            EXPECT_EQ(*expected->exit_code, 0);
+            EXPECT_EQ(res.status, InterpretStatus::Ok) << res.message;
+        }
+        EXPECT_EQ(out.str(), expected->stdout_text);
+    }
 }
 
 }  // namespace

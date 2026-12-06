@@ -16,6 +16,8 @@
 #include <utility>
 #include <variant>
 
+#include "ir/tac_eval.h"
+
 namespace ir {
 namespace {
 
@@ -41,14 +43,6 @@ std::string FormatTemp(Temp temp) { return 't' + std::to_string(temp.id); }
 
 std::string FormatLabel(Label label) { return 'L' + std::to_string(label.id); }
 
-bool ShouldBranch(BranchCond cond, std::int32_t value) {
-    switch (cond) {
-        case BranchCond::IfFalse: return value == 0;
-        case BranchCond::IfTrue: return value != 0;
-    }
-    Ice("unhandled BranchCond in TAC interpreter");
-}
-
 bool WriteDecimalLine(std::int32_t value, std::ostream& out) {
     std::array<char, 16> buffer{};
     const auto [ptr, ec] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
@@ -56,21 +50,6 @@ bool WriteDecimalLine(std::int32_t value, std::ostream& out) {
     out.write(buffer.data(), static_cast<std::streamsize>(ptr - buffer.data()));
     out.put('\n');
     return static_cast<bool>(out);
-}
-
-std::int32_t EvalBinOp(BinOp op, std::int32_t lhs, std::int32_t rhs) {
-    switch (op) {
-        case BinOp::Add:
-            return static_cast<std::int32_t>(static_cast<std::uint32_t>(lhs) +
-                                             static_cast<std::uint32_t>(rhs));
-        case BinOp::Mul:
-            return static_cast<std::int32_t>(static_cast<std::uint32_t>(lhs) *
-                                             static_cast<std::uint32_t>(rhs));
-        case BinOp::Eq: return lhs == rhs ? 1 : 0;
-        case BinOp::Gt: return lhs > rhs ? 1 : 0;
-        case BinOp::Ge: return lhs >= rhs ? 1 : 0;
-    }
-    Ice("unhandled BinOp in TAC interpreter");
 }
 
 class Interpreter {

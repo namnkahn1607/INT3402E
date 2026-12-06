@@ -1,5 +1,3 @@
-#include "opt/optimize.h"
-
 #include <gtest/gtest.h>
 
 #include <cstddef>
@@ -8,6 +6,7 @@
 #include <string_view>
 
 #include "ir/tac_interpreter.h"
+#include "opt/optimize.h"
 #include "opt_test_helper.h"
 
 namespace opt {
@@ -30,7 +29,7 @@ std::string RunAndCheckConstFold(std::string_view input) {
 }
 
 TEST(ConstFoldTest, PropagatesAndFoldsAllBinaryOpsIncludingWraparound) {
-    constexpr auto kInput = R"(x.1 = 2147483647
+    constexpr auto kInput    = R"(x.1 = 2147483647
 t0 = add x.1 1
 t1 = mul 65536 65536
 t2 = eq t1 0
@@ -66,7 +65,7 @@ print 0
 }
 
 TEST(ConstFoldTest, AppliesAlgebraicIdentitiesWithoutSwappingComparisons) {
-    constexpr auto kInput = R"(t0 = add x.1 0
+    constexpr auto kInput    = R"(t0 = add x.1 0
 t1 = add 0 y.2
 t2 = mul x.1 1
 t3 = mul 1 y.2
@@ -108,7 +107,7 @@ print 1
 }
 
 TEST(ConstFoldTest, DeletesSelfCopiesDirectlyAndAfterIdentityFold) {
-    constexpr auto kInput = R"(x.1 = x.1
+    constexpr auto kInput    = R"(x.1 = x.1
 x.1 = add x.1 0
 x.1 = mul 1 x.1
 y.2 = 5
@@ -125,7 +124,7 @@ print 5
 }
 
 TEST(ConstFoldTest, HandlesSelfAliasingAndUnknownOverwrites) {
-    constexpr auto kInput = R"(x.1 = 7
+    constexpr auto kInput    = R"(x.1 = 7
 x.1 = add x.1 1
 print x.1
 x.1 = add x.1 y.2
@@ -160,7 +159,7 @@ print x.1
 }
 
 TEST(ConstFoldTest, FoldsConstantConditionalBranches) {
-    constexpr auto kInput = R"(ifFalse 0 goto L0
+    constexpr auto kInput    = R"(ifFalse 0 goto L0
 ifFalse -2147483648 goto L1
 c.1 = 1
 ifTrue c.1 goto L2
@@ -184,7 +183,7 @@ L3:
 }
 
 TEST(ConstFoldTest, DistinguishesCollidingVariableTokensAndTemps) {
-    constexpr auto kInput = R"(a.0 = 10
+    constexpr auto kInput    = R"(a.0 = 10
 a0.0 = 20
 t0 = 30
 t1 = add a.0 a0.0

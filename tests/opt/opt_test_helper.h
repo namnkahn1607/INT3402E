@@ -31,9 +31,9 @@ inline std::string FormatTac(const ir::Program& program) {
 }
 
 inline std::size_t CountLabels(const ir::Program& program) {
-    return static_cast<std::size_t>(std::ranges::count_if(program.instructions, [](const auto& inst) {
-        return std::holds_alternative<ir::LabelInst>(inst);
-    }));
+    return static_cast<std::size_t>(std::ranges::count_if(
+        program.instructions,
+        [](const auto& inst) { return std::holds_alternative<ir::LabelInst>(inst); }));
 }
 
 inline std::size_t CountNonLabelInstructions(const ir::Program& program) {

@@ -84,13 +84,16 @@ class Emitter {
 public:
     explicit Emitter(std::ostream& out) : out_{out} {}
 
-    void Generate(const ir::Program& program) {
+    void Generate(const ir::Program& program, AssemblyFormat format) {
+        const bool standalone = format == AssemblyFormat::Standalone;
         // _start does not initialize gp. Keep addresses PC-relative at link time.
-        out_ << "    .option norelax\n"
-                "    .text\n"
-                "    .globl _start\n"
-                "    .type _start, @function\n"
-                "_start:\n";
+        if (standalone) out_ << "    .option norelax\n";
+        out_ << "    .text\n";
+        if (standalone) {
+            out_ << "    .globl _start\n"
+                    "    .type _start, @function\n"
+                    "_start:\n";
+        }
         auto remaining = std::span{program.instructions};
         while (!remaining.empty()) {
             std::size_t size = 1;
@@ -101,11 +104,13 @@ public:
             EmitBlock(remaining.first(size));
             remaining = remaining.subspan(size);
         }
-        out_ << "    li a0, 0\n"
-                "    li a7, 93  # exit\n"
-                "    ecall\n"
-                "    .size _start, . - _start\n";
-        out_ << kPrintRoutine;
+        if (standalone) {
+            out_ << "    li a0, 0\n"
+                    "    li a7, 93  # exit\n"
+                    "    ecall\n"
+                    "    .size _start, . - _start\n";
+            out_ << kPrintRoutine;
+        }
 
         if (!slots_.empty()) {
             out_ << "\n    .bss\n"
@@ -114,7 +119,7 @@ public:
                 out_ << symbol << ":\n    .zero 4\n";
             }
         }
-        out_ << "\n    .section .note.GNU-stack,\"\",@progbits\n";
+        if (standalone) out_ << "\n    .section .note.GNU-stack,\"\",@progbits\n";
     }
 
 private:
@@ -317,7 +322,7 @@ private:
 };
 }  // namespace
 
-void GenerateRiscv(const ir::Program& program, std::ostream& out) {
-    Emitter{out}.Generate(program);
+void GenerateRiscv(const ir::Program& program, std::ostream& out, AssemblyFormat format) {
+    Emitter{out}.Generate(program, format);
 }
 }  // namespace codegen

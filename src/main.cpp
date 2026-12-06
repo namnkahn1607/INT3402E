@@ -20,12 +20,25 @@
 
 namespace {
 
-enum class Mode : std::uint8_t { DumpAst, DumpIr, EmitAssembly, Execute };
+enum class Mode : std::uint8_t { EmitAssembly, Execute, DumpTokens, DumpAst, DumpIr };
+
+std::optional<Mode> ParseMode(std::string_view arg) {
+    if (arg == "-x" || arg == "-execute" || arg == "--execute") return Mode::Execute;
+    if (arg == "--dump-token") return Mode::DumpTokens;
+    if (arg == "--dump-ast") return Mode::DumpAst;
+    if (arg == "--dump-ir") return Mode::DumpIr;
+    return std::nullopt;
+}
 
 int Usage() {
-    std::cerr << "Usage: int3402e [--dump-ast|--dump-ir|-S] [--] [source-file]\n"
-                 "       int3402e (-x|--execute) [--] file.tac\n";
+    std::cerr << "Usage: int3402e [--dump-token|--dump-ast|--dump-ir] [--] [source-file]\n"
+                 "       int3402e (-x|-execute|--execute) [--] source-file|file.tac\n";
     return 1;
+}
+
+void ReportDiagnostics(const common::DiagnosisEngine& diag) {
+    diag.Print();
+    diag.Summarize();
 }
 
 }  // namespace
@@ -39,25 +52,18 @@ int main(int argc, char* argv[]) {
         const std::string_view arg{argv[i]};
         if (!positional && arg == "--") {
             positional = true;
-        } else if (!positional && arg == "--dump-ast") {
+        } else if (!positional && arg.starts_with('-')) {
             if (mode) return Usage();
-            mode = Mode::DumpAst;
-        } else if (!positional && arg == "--dump-ir") {
-            if (mode) return Usage();
-            mode = Mode::DumpIr;
-        } else if (!positional && arg == "-S") {
-            if (mode) return Usage();
-            mode = Mode::EmitAssembly;
-        } else if (!positional && (arg == "-x" || arg == "--execute")) {
-            if (mode) return Usage();
-            mode = Mode::Execute;
+            mode = ParseMode(arg);
+            if (!mode) return Usage();
         } else if (source_file == nullptr) {
             source_file = argv[i];
         } else {
             return Usage();
         }
     }
-    if (mode == Mode::Execute && source_file == nullptr) return Usage();
+    const auto selected_mode = mode.value_or(Mode::EmitAssembly);
+    if (selected_mode == Mode::Execute && source_file == nullptr) return Usage();
 
     common::DiagnosisEngine diag;
 
@@ -65,8 +71,7 @@ int main(int argc, char* argv[]) {
     if (source_file != nullptr) {
         auto loaded = common::LoadSource(source_file, diag);
         if (!loaded) {
-            diag.Print();
-            diag.Summarize();
+            ReportDiagnostics(diag);
             return 1;
         }
         source = std::move(loaded->text);
@@ -78,11 +83,10 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    if (mode == Mode::Execute) {
+    if (selected_mode == Mode::Execute && std::string_view{source_file}.ends_with(".tac")) {
         const auto program = ir::ReadTac(source, diag);
         if (!program) {
-            diag.Print();
-            diag.Summarize();
+            ReportDiagnostics(diag);
             return 1;
         }
         return codegen::ExecuteRiscv(*program, std::cerr);
@@ -91,52 +95,44 @@ int main(int argc, char* argv[]) {
     lexer::Lexer lex{diag};
     const auto   tokens = lex.Tokenize(source);
 
-    if (mode == Mode::DumpAst || mode == Mode::DumpIr || mode == Mode::EmitAssembly) {
-        parser::Parser parser{source, tokens, diag};
-        auto           result = parser.ParseTranslationUnit();
-        if (mode == Mode::DumpAst) {
-            diag.Print();
-            diag.Summarize();
-            if (diag.HasErrors()) return 1;
-            ast::DumpAst(*result, std::cout);
-            return 0;
-        }
-
-        // Parser recovery drops malformed statements; halt before sema to avoid
-        // phantom undeclared-identifier cascades.
-        if (diag.HasErrors()) {
-            diag.Print();
-            diag.Summarize();
-            return 1;
-        }
-
-        sema::SemanticAnalyzer analyzer{diag};
-        analyzer.Analyze(*result);
-        diag.Print();
-        diag.Summarize();
-        // Lowering assumes populated AST annotations as preconditions.
+    if (selected_mode == Mode::DumpTokens) {
+        ReportDiagnostics(diag);
         if (diag.HasErrors()) return 1;
-
-        const auto program = ir::Lower(*result);
-        if (mode == Mode::EmitAssembly) {
-            codegen::GenerateRiscv(program, std::cout);
-            if (!std::cout.flush()) {
-                std::cerr << "Failed to write RISC-V assembly\n";
-                return 1;
-            }
-        } else {
-            ir::PrintTac(program, std::cout);
+        for (const auto& token : tokens) {
+            std::cout << "token = " << static_cast<int>(token.kind) << ", lexeme = \""
+                      << token.lexeme << "\"\n";
         }
         return 0;
     }
 
-    diag.Print();
-    diag.Summarize();
+    parser::Parser parser{source, tokens, diag};
+    auto           result = parser.ParseTranslationUnit();
+    // Parser recovery drops malformed statements; halt before sema to avoid
+    // phantom undeclared-identifier cascades.
+    if (diag.HasErrors() || selected_mode == Mode::DumpAst) {
+        ReportDiagnostics(diag);
+        if (diag.HasErrors()) return 1;
+        ast::DumpAst(*result, std::cout);
+        return 0;
+    }
+
+    sema::SemanticAnalyzer analyzer{diag};
+    analyzer.Analyze(*result);
+    ReportDiagnostics(diag);
+    // Lowering assumes populated AST annotations as preconditions.
     if (diag.HasErrors()) return 1;
 
-    for (const auto& token : tokens) {
-        std::cout << "token = " << static_cast<int>(token.kind) << ", lexeme = \"" << token.lexeme
-                  << "\"\n";
+    const auto program = ir::Lower(*result);
+    if (selected_mode == Mode::Execute) return codegen::ExecuteRiscv(program, std::cerr);
+    if (selected_mode == Mode::DumpIr) {
+        ir::PrintTac(program, std::cout);
+        return 0;
+    }
+
+    codegen::GenerateRiscv(program, std::cout, codegen::AssemblyFormat::Fragment);
+    if (!std::cout.flush()) {
+        std::cerr << "Failed to write RISC-V assembly\n";
+        return 1;
     }
 
     return 0;

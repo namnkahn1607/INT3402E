@@ -15,24 +15,41 @@
 #include "ir/tac_printer.h"
 #include "ir/tac_reader.h"
 #include "lexer/lexer.h"
+#include "opt/optimize.h"
 #include "parser/parser.h"
 #include "sema/sema.h"
 
 namespace {
 
-enum class Mode : std::uint8_t { EmitAssembly, Execute, DumpTokens, DumpAst, DumpIr };
+enum class OptLevel : std::uint8_t { O0, O1 };
+
+// Values match the pipeline boundary numbers in docs/CLI.md.
+enum class Mode : std::uint8_t {
+    DumpTokens   = 1,
+    DumpAst      = 2,
+    DumpTac      = 4,
+    EmitAssembly = 5,
+    Execute      = 6,
+};
+
+std::optional<OptLevel> ParseOptLevel(std::string_view arg) {
+    if (arg == "-O0") return OptLevel::O0;
+    if (arg == "-O1") return OptLevel::O1;
+    return std::nullopt;
+}
 
 std::optional<Mode> ParseMode(std::string_view arg) {
     if (arg == "-x" || arg == "-execute" || arg == "--execute") return Mode::Execute;
     if (arg == "--dump-token") return Mode::DumpTokens;
     if (arg == "--dump-ast") return Mode::DumpAst;
-    if (arg == "--dump-ir") return Mode::DumpIr;
+    if (arg == "--dump-tac") return Mode::DumpTac;
     return std::nullopt;
 }
 
 int Usage() {
-    std::cerr << "Usage: int3402e [--dump-token|--dump-ast|--dump-ir] [--] [source-file]\n"
-                 "       int3402e (-x|-execute|--execute) [--] source-file|file.tac\n";
+    std::cerr << "Usage: int3402e [-O0|-O1] [--dump-token|--dump-ast|--dump-tac] [--] "
+                 "[source-file|file.tac]\n"
+                 "       int3402e [-O0|-O1] (-x|-execute|--execute) [--] source-file|file.tac\n";
     return 1;
 }
 
@@ -44,18 +61,25 @@ void ReportDiagnostics(const common::DiagnosisEngine& diag) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    std::optional<Mode> mode;
-    bool                positional  = false;
-    const char*         source_file = nullptr;
+    std::optional<OptLevel> opt_level;
+    std::optional<Mode>     mode;
+    bool                    positional  = false;
+    const char*             source_file = nullptr;
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
         if (!positional && arg == "--") {
             positional = true;
         } else if (!positional && arg.starts_with('-')) {
-            if (mode) return Usage();
-            mode = ParseMode(arg);
-            if (!mode) return Usage();
+            if (const auto parsed_opt = ParseOptLevel(arg)) {
+                if (opt_level) return Usage();
+                opt_level = parsed_opt;
+            } else if (const auto parsed_mode = ParseMode(arg)) {
+                if (mode) return Usage();
+                mode = parsed_mode;
+            } else {
+                return Usage();
+            }
         } else if (source_file == nullptr) {
             source_file = argv[i];
         } else {
@@ -64,6 +88,13 @@ int main(int argc, char* argv[]) {
     }
     const auto selected_mode = mode.value_or(Mode::EmitAssembly);
     if (selected_mode == Mode::Execute && source_file == nullptr) return Usage();
+
+    const bool is_tac_input =
+        source_file != nullptr && std::string_view{source_file}.ends_with(".tac");
+    const int startpoint = is_tac_input ? 4 : 0;
+    const int endpoint   = static_cast<int>(selected_mode);
+    if (!(startpoint < endpoint)) return Usage();
+    if (opt_level.has_value() && !(startpoint <= 3 && endpoint >= 4)) return Usage();
 
     common::DiagnosisEngine diag;
 
@@ -83,13 +114,19 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    if (selected_mode == Mode::Execute && std::string_view{source_file}.ends_with(".tac")) {
+    if (is_tac_input) {
         const auto program = ir::ReadTac(source, diag);
         if (!program) {
             ReportDiagnostics(diag);
             return 1;
         }
-        return codegen::ExecuteRiscv(*program, std::cerr);
+        if (selected_mode == Mode::Execute) return codegen::ExecuteRiscv(*program, std::cerr);
+        codegen::GenerateRiscv(*program, std::cout, codegen::AssemblyFormat::Fragment);
+        if (!std::cout.flush()) {
+            std::cerr << "Failed to write RISC-V assembly\n";
+            return 1;
+        }
+        return 0;
     }
 
     lexer::Lexer lex{diag};
@@ -122,9 +159,10 @@ int main(int argc, char* argv[]) {
     // Lowering assumes populated AST annotations as preconditions.
     if (diag.HasErrors()) return 1;
 
-    const auto program = ir::Lower(*result);
+    auto program = ir::Lower(*result);
+    if (opt_level == OptLevel::O1) opt::Optimize(program);
     if (selected_mode == Mode::Execute) return codegen::ExecuteRiscv(program, std::cerr);
-    if (selected_mode == Mode::DumpIr) {
+    if (selected_mode == Mode::DumpTac) {
         ir::PrintTac(program, std::cout);
         return 0;
     }

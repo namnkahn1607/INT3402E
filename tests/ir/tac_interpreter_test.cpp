@@ -2,9 +2,11 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <ios>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -325,6 +327,259 @@ TEST(TacInterpreterTest, EnforcesExactStepLimitOnStraightLineProgram) {
     EXPECT_EQ(short_res.pc, 2U);
     EXPECT_FALSE(short_res.message.empty());
     EXPECT_EQ(short_out.str(), "");
+}
+
+TEST(TacInterpreterTest, ExecutesForwardGotoAndTrailingLabelExit) {
+    const Program program{{
+        PrintInst{Int{1}},
+        GotoInst{Label{0}},
+        PrintInst{Int{99}},
+        LabelInst{Label{0}},
+    }};
+
+    std::ostringstream out;
+    const auto         res = InterpretTac(program, out);
+    EXPECT_EQ(res.status, InterpretStatus::Ok);
+    EXPECT_EQ(res.steps_executed, 3U);
+    EXPECT_EQ(res.pc, 4U);
+    EXPECT_EQ(out.str(), "1\n");
+}
+
+TEST(TacInterpreterTest, ExecutesLoopsWithIfFalseGotoAndIfTrue) {
+    const Var     i{.name = "i", .id = 1};
+    const Program for_loop{{
+        CopyInst{.dst = i, .src = Int{0}},
+        LabelInst{Label{0}},
+        BinOpInst{.dst = Temp{0}, .op = BinOp::Gt, .lhs = Int{3}, .rhs = i},
+        CondGotoInst{.cond = BranchCond::IfFalse, .value = Temp{0}, .target = Label{1}},
+        PrintInst{i},
+        BinOpInst{.dst = i, .op = BinOp::Add, .lhs = i, .rhs = Int{1}},
+        GotoInst{Label{0}},
+        LabelInst{Label{1}},
+    }};
+
+    std::ostringstream for_out;
+    const auto         for_res = InterpretTac(for_loop, for_out);
+    EXPECT_EQ(for_res.status, InterpretStatus::Ok);
+    EXPECT_EQ(for_out.str(), "0\n1\n2\n");
+
+    const Var     x{.name = "x", .id = 1};
+    const Program do_while_loop{{
+        CopyInst{.dst = x, .src = Int{0}},
+        LabelInst{Label{0}},
+        BinOpInst{.dst = x, .op = BinOp::Add, .lhs = x, .rhs = Int{1}},
+        PrintInst{x},
+        BinOpInst{.dst = Temp{0}, .op = BinOp::Gt, .lhs = Int{3}, .rhs = x},
+        CondGotoInst{.cond = BranchCond::IfTrue, .value = Temp{0}, .target = Label{0}},
+    }};
+
+    std::ostringstream do_out;
+    const auto         do_res = InterpretTac(do_while_loop, do_out);
+    EXPECT_EQ(do_res.status, InterpretStatus::Ok);
+    EXPECT_EQ(do_out.str(), "1\n2\n3\n");
+}
+
+TEST(TacInterpreterTest, EvaluatesConditionalBranchTruthinessAcrossOperandKinds) {
+    constexpr auto                    kMinInt = std::numeric_limits<std::int32_t>::min();
+    const Var                         v{.name = "v", .id = 1};
+    const std::array<std::int32_t, 4> values{0, 1, -1, kMinInt};
+
+    auto run_branch = [](BranchCond cond, Operand value, std::optional<Place> init) {
+        Program program;
+        if (init) program.instructions.push_back(CopyInst{.dst = *init, .src = value});
+        const Operand cond_operand = init ? ToOperand(*init) : value;
+        program.instructions.push_back(
+            CondGotoInst{.cond = cond, .value = cond_operand, .target = Label{0}});
+        program.instructions.push_back(PrintInst{Int{0}});
+        program.instructions.push_back(GotoInst{Label{1}});
+        program.instructions.push_back(LabelInst{Label{0}});
+        program.instructions.push_back(PrintInst{Int{1}});
+        program.instructions.push_back(LabelInst{Label{1}});
+
+        std::ostringstream out;
+        const auto         res = InterpretTac(program, out);
+        EXPECT_EQ(res.status, InterpretStatus::Ok);
+        return out.str();
+    };
+
+    for (const std::int32_t val : values) {
+        const std::string expected_if_false = (val == 0) ? "1\n" : "0\n";
+        const std::string expected_if_true  = (val != 0) ? "1\n" : "0\n";
+
+        EXPECT_EQ(run_branch(BranchCond::IfFalse, Int{val}, std::nullopt), expected_if_false);
+        EXPECT_EQ(run_branch(BranchCond::IfFalse, Int{val}, v), expected_if_false);
+        EXPECT_EQ(run_branch(BranchCond::IfFalse, Int{val}, Temp{0}), expected_if_false);
+
+        EXPECT_EQ(run_branch(BranchCond::IfTrue, Int{val}, std::nullopt), expected_if_true);
+        EXPECT_EQ(run_branch(BranchCond::IfTrue, Int{val}, v), expected_if_true);
+        EXPECT_EQ(run_branch(BranchCond::IfTrue, Int{val}, Temp{0}), expected_if_true);
+    }
+}
+
+TEST(TacInterpreterTest, DetectsPathSensitiveUninitializedReadsAndConditionReads) {
+    const Var x{.name = "x", .id = 1};
+
+    {
+        const Program      skipped_write{{
+            CondGotoInst{.cond = BranchCond::IfFalse, .value = Int{0}, .target = Label{0}},
+            CopyInst{.dst = x, .src = Int{1}},
+            LabelInst{Label{0}},
+            PrintInst{x},
+        }};
+        std::ostringstream out;
+        const auto         res = InterpretTac(skipped_write, out);
+        EXPECT_EQ(res.status, InterpretStatus::UninitializedRead);
+        EXPECT_EQ(res.steps_executed, 2U);
+        EXPECT_EQ(res.pc, 3U);
+        EXPECT_EQ(out.str(), "");
+        EXPECT_NE(res.message.find("x.1"), std::string::npos);
+    }
+
+    {
+        const Program      executed_write{{
+            CondGotoInst{.cond = BranchCond::IfFalse, .value = Int{1}, .target = Label{0}},
+            CopyInst{.dst = x, .src = Int{1}},
+            LabelInst{Label{0}},
+            PrintInst{x},
+        }};
+        std::ostringstream out;
+        const auto         res = InterpretTac(executed_write, out);
+        EXPECT_EQ(res.status, InterpretStatus::Ok);
+        EXPECT_EQ(out.str(), "1\n");
+    }
+
+    {
+        const Program      unwritten_var_cond{{
+            CondGotoInst{.cond = BranchCond::IfTrue, .value = x, .target = Label{0}},
+            LabelInst{Label{0}},
+        }};
+        std::ostringstream out;
+        const auto         res = InterpretTac(unwritten_var_cond, out);
+        EXPECT_EQ(res.status, InterpretStatus::UninitializedRead);
+        EXPECT_EQ(res.steps_executed, 0U);
+        EXPECT_EQ(res.pc, 0U);
+        EXPECT_NE(res.message.find("x.1"), std::string::npos);
+    }
+
+    {
+        const Program      unwritten_temp_cond{{
+            CondGotoInst{.cond = BranchCond::IfFalse, .value = Temp{0}, .target = Label{0}},
+            LabelInst{Label{0}},
+        }};
+        std::ostringstream out;
+        const auto         res = InterpretTac(unwritten_temp_cond, out);
+        EXPECT_EQ(res.status, InterpretStatus::UninitializedRead);
+        EXPECT_EQ(res.steps_executed, 0U);
+        EXPECT_EQ(res.pc, 0U);
+        EXPECT_NE(res.message.find("t0"), std::string::npos);
+    }
+}
+
+TEST(TacInterpreterTest, RejectsDuplicateLabelsBeforeExecution) {
+    const Program program{{
+        PrintInst{Int{42}},
+        LabelInst{Label{0}},
+        LabelInst{Label{0}},
+    }};
+
+    std::ostringstream out;
+    const auto         res = InterpretTac(program, out);
+    EXPECT_EQ(res.status, InterpretStatus::DuplicateLabel);
+    EXPECT_EQ(res.steps_executed, 0U);
+    EXPECT_EQ(res.pc, 2U);
+    EXPECT_EQ(out.str(), "");
+    EXPECT_NE(res.message.find("L0"), std::string::npos);
+}
+
+TEST(TacInterpreterTest, RejectsUndefinedLabelsOnTakenAndUntakenBranchesBeforeExecution) {
+    {
+        const Program      taken{{
+            PrintInst{Int{42}},
+            GotoInst{Label{9}},
+        }};
+        std::ostringstream out;
+        const auto         res = InterpretTac(taken, out);
+        EXPECT_EQ(res.status, InterpretStatus::UndefinedLabel);
+        EXPECT_EQ(res.steps_executed, 0U);
+        EXPECT_EQ(res.pc, 1U);
+        EXPECT_EQ(out.str(), "");
+        EXPECT_NE(res.message.find("L9"), std::string::npos);
+    }
+
+    {
+        const Program      untaken{{
+            PrintInst{Int{42}},
+            CondGotoInst{.cond = BranchCond::IfFalse, .value = Int{1}, .target = Label{7}},
+        }};
+        std::ostringstream out;
+        const auto         res = InterpretTac(untaken, out);
+        EXPECT_EQ(res.status, InterpretStatus::UndefinedLabel);
+        EXPECT_EQ(res.steps_executed, 0U);
+        EXPECT_EQ(res.pc, 1U);
+        EXPECT_EQ(out.str(), "");
+        EXPECT_NE(res.message.find("L7"), std::string::npos);
+    }
+
+    {
+        const Program      unreachable{{
+            GotoInst{Label{0}},
+            GotoInst{Label{5}},
+            LabelInst{Label{0}},
+        }};
+        std::ostringstream out;
+        const auto         res = InterpretTac(unreachable, out);
+        EXPECT_EQ(res.status, InterpretStatus::UndefinedLabel);
+        EXPECT_EQ(res.steps_executed, 0U);
+        EXPECT_EQ(res.pc, 1U);
+        EXPECT_EQ(out.str(), "");
+        EXPECT_NE(res.message.find("L5"), std::string::npos);
+    }
+}
+
+TEST(TacInterpreterTest, EnforcesStepLimitOnLoopsAndPreservesPartialOutput) {
+    const Program infinite_loop{{
+        PrintInst{Int{42}},
+        LabelInst{Label{0}},
+        GotoInst{Label{0}},
+    }};
+
+    std::ostringstream inf_out;
+    const auto         inf_res = InterpretTac(infinite_loop, inf_out, {.step_limit = 5});
+    EXPECT_EQ(inf_res.status, InterpretStatus::StepLimitExceeded);
+    EXPECT_EQ(inf_res.steps_executed, 5U);
+    EXPECT_EQ(inf_res.pc, 1U);
+    EXPECT_EQ(inf_out.str(), "42\n");
+    EXPECT_FALSE(inf_res.message.empty());
+
+    const Var     x{.name = "x", .id = 1};
+    const Program finite_loop{{
+        CopyInst{.dst = x, .src = Int{0}},
+        LabelInst{Label{0}},
+        BinOpInst{.dst = x, .op = BinOp::Add, .lhs = x, .rhs = Int{1}},
+        BinOpInst{.dst = Temp{0}, .op = BinOp::Gt, .lhs = Int{2}, .rhs = x},
+        CondGotoInst{.cond = BranchCond::IfTrue, .value = Temp{0}, .target = Label{0}},
+        PrintInst{x},
+    }};
+
+    std::ostringstream full_out;
+    const auto         full_res = InterpretTac(finite_loop, full_out);
+    ASSERT_EQ(full_res.status, InterpretStatus::Ok);
+    ASSERT_GT(full_res.steps_executed, 0U);
+    EXPECT_EQ(full_out.str(), "2\n");
+
+    std::ostringstream exact_out;
+    const auto         exact_res =
+        InterpretTac(finite_loop, exact_out, {.step_limit = full_res.steps_executed});
+    EXPECT_EQ(exact_res.status, InterpretStatus::Ok);
+    EXPECT_EQ(exact_res.steps_executed, full_res.steps_executed);
+    EXPECT_EQ(exact_out.str(), "2\n");
+
+    std::ostringstream short_out;
+    const auto         short_res =
+        InterpretTac(finite_loop, short_out, {.step_limit = full_res.steps_executed - 1});
+    EXPECT_EQ(short_res.status, InterpretStatus::StepLimitExceeded);
+    EXPECT_EQ(short_res.steps_executed, full_res.steps_executed - 1);
+    EXPECT_FALSE(short_res.message.empty());
 }
 
 }  // namespace

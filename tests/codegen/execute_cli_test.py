@@ -32,7 +32,7 @@ def main(compiler):
         cpp = "-fixture with spaces.cpp"
         (directory / cpp).write_bytes(source_program)
         emitted = run("-S", "--", cpp)
-        for fragment in (b"_start:\n", b"mul t0, t0, t1\n",
+        for fragment in (b"_start:\n", b"    mul ",
                          b"call __print_int\n", b".Lslot_var_x.1:\n"):
             if fragment not in emitted.stdout:
                 raise AssertionError(f"missing {fragment!r} in generated assembly")

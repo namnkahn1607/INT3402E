@@ -75,8 +75,8 @@ def main():
             if source is None:
                 mode = "--execute"
                 source = directory / "far_branch.tac"
-                # Each copy emits four 4-byte instructions, placing L0 beyond JAL's range.
-                source.write_text("ifFalse 0 goto L0\n" + "t0 = 1\n" * 70_000
+                # Allow as little as one 4-byte instruction per copy and still exceed JAL's range.
+                source.write_text("ifFalse 0 goto L0\n" + "t0 = 1\nt0 = 2\n" * 135_000
                                   + "print 99\nL0:\nprint 42\n", encoding="ascii")
                 expected = {"stdout": "42\n", "exit_code": 0}
             else:

@@ -38,7 +38,7 @@ if(Python3_Interpreter_FOUND AND INT3402E_LLVM_MC AND INT3402E_LD_LLD AND INT340
     file(GLOB source_fixtures CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../corpus/*.cpp")
     foreach(fixture IN LISTS source_fixtures)
         get_filename_component(name "${fixture}" NAME_WE)
-        add_qemu_test("source_${name}" "${fixture}" --source)
+        add_qemu_test("source_${name}" "${fixture}")
     endforeach()
 else()
     message(STATUS "RV32IM execution tests require Python 3, llvm-mc, ld.lld, and qemu-riscv32")

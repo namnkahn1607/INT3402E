@@ -33,7 +33,7 @@ TEST(RiscvCodegen, GivesDistinctAndRepeatedPlacesOneAlignedWordEach) {
               ".Lslot_var_t0.1:\n    .zero 4\n\n");
 }
 
-TEST(RiscvCodegen, LoadsAliasedOperandsBeforeStoringAndEmitsSignedComparisons) {
+TEST(RiscvCodegen, HandlesAliasedOperandsAndEmitsSignedComparisons) {
     common::DiagnosisEngine diag;
     const auto              program = ir::ReadTac(
         "x.1 = -2147483648\nx.1 = add x.1 x.1\n"
@@ -46,23 +46,50 @@ TEST(RiscvCodegen, LoadsAliasedOperandsBeforeStoringAndEmitsSignedComparisons) {
     GenerateRiscv(*program, out);
 
     const auto assembly = out.str();
-    EXPECT_NE(assembly.find("    li t0, -2147483648\n"), std::string::npos);
-    EXPECT_NE(assembly.find("    lla t2, .Lslot_var_x.1\n    lw t0, 0(t2)\n"
-                            "    lla t2, .Lslot_var_x.1\n    lw t1, 0(t2)\n"
-                            "    add t0, t0, t1\n"
-                            "    lla t2, .Lslot_var_x.1\n    sw t0, 0(t2)\n"),
+    EXPECT_NE(assembly.find("    li t3, -2147483648\n"
+                            "    add t3, t3, t3\n"
+                            "    li t1, 4\n"
+                            "    mul t4, t3, t1\n"),
               std::string::npos);
-    EXPECT_NE(assembly.find("    li t1, 4\n    mul t0, t0, t1\n"), std::string::npos);
     EXPECT_NE(assembly.find("    li t0, 1\n    li t1, 1\n"
-                            "    xor t0, t0, t1\n    seqz t0, t0\n"),
+                            "    xor t5, t0, t1\n    seqz t5, t5\n"),
               std::string::npos);
     EXPECT_NE(assembly.find("    li t0, 2147483647\n    li t1, -2147483648\n"
-                            "    slt t0, t1, t0\n"),
+                            "    slt t6, t1, t0\n"),
               std::string::npos);
-    EXPECT_NE(assembly.find("    li t0, -2147483648\n    li t1, 2147483647\n"
-                            "    slt t0, t0, t1\n    xori t0, t0, 1\n"),
+    EXPECT_NE(assembly.find("    slt t3, t0, t1\n    xori t3, t3, 1\n"), std::string::npos);
+}
+
+TEST(RiscvCodegen, ReusesTheRegisterOfAnIntermediateResult) {
+    common::DiagnosisEngine diag;
+    const auto program = ir::ReadTac("x.1 = 6\nt0 = mul x.1 7\nt1 = add t0 1\nprint t1", diag);
+    ASSERT_TRUE(program);
+    std::ostringstream out;
+    GenerateRiscv(*program, out);
+
+    const auto assembly = out.str();
+    EXPECT_NE(assembly.find("    mul t4, t3, t1\n"
+                            "    li t1, 1\n"
+                            "    add t5, t4, t1\n"
+                            "    mv a0, t5\n"),
               std::string::npos);
-    EXPECT_NE(assembly.find("    lw a0, 0(t2)\n    call __print_int\n"), std::string::npos);
+    EXPECT_EQ(assembly.find("    lw "), std::string::npos);
+}
+
+TEST(RiscvCodegen, FlushesDirtyValuesBeforeJumpAndReloadsAfterTheLabel) {
+    common::DiagnosisEngine diag;
+    const auto program = ir::ReadTac("x.1 = 42\nifTrue x.1 goto L0\nL0:\nprint x.1", diag);
+    ASSERT_TRUE(program);
+    std::ostringstream out;
+    GenerateRiscv(*program, out);
+
+    const auto assembly = out.str();
+    EXPECT_NE(assembly.find("    li t3, 42\n    lla t2, .Lslot_var_x.1\n"
+                            "    sw t3, 0(t2)\n    beqz t3, 1f\n"),
+              std::string::npos);
+    EXPECT_NE(assembly.find(".L0:\n    lla t2, .Lslot_var_x.1\n    lw t3, 0(t2)\n"
+                            "    mv a0, t3\n    call __print_int\n"),
+              std::string::npos);
 }
 
 TEST(RiscvCodegen, UsesLongJumpsAndPlacesTrailingLabelBeforeExit) {

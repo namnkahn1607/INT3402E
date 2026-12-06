@@ -31,36 +31,36 @@ cmake --build --preset debug --parallel
 ctest --preset debug
 ```
 
-The CLI accepts either a source file or I/O redirection (pipe):
+Pass a MiniC++ source file to print its RV32IM assembly body to stdout. The
+body includes code and storage slots. It omits the Linux entry point, exit
+sequence and print runtime definition. Use `-x` when you want to run the program.
 
 ```sh
-printf 'int answer = 42;\n' | ./build/debug/src/int3402e
-./build/debug/src/int3402e <source-file.cpp>
+./build/debug/src/int3402e tests/corpus/documented.cpp
+./build/debug/src/int3402e tests/corpus/documented.cpp > /tmp/documented.s
+./build/debug/src/int3402e -x tests/corpus/documented.cpp
 ```
 
-It prints diagnostic messages to stderr.
-
-`--dump-ir` writes TAC for MiniC++ source to stdout. `-S` takes the same
-source and writes RV32IM assembly to stdout. To keep both intermediate forms
-and run the result, use the following commands from the repository root.
+`-x` and `-execute` (also spelled `--execute`) build and run the full executable
+on QEMU and return the guest's exit code. They take one source file or one
+`.tac` file. The example above prints two lines containing `10` and exits with
+status `0`. Execution uses `llvm-mc`, `ld.lld` and `qemu-riscv32` (or
+`qemu-riscv32-static`) in `PATH`.
 
 ```sh
-./build/debug/src/int3402e --dump-ir tests/corpus/documented.cpp > /tmp/documented.tac
-./build/debug/src/int3402e -S tests/corpus/documented.cpp > /tmp/documented.s
-llvm-mc -triple=riscv32-unknown-linux-gnu -mattr=+m -filetype=obj /tmp/documented.s -o /tmp/documented.o
-ld.lld -m elf32lriscv /tmp/documented.o -o /tmp/documented-rv32
-qemu-riscv32 /tmp/documented-rv32
+./build/debug/src/int3402e -execute tests/codegen/tac/documented.tac
 ```
 
-This example prints two lines containing `10` and exits with status `0`.
-If your QEMU binary is named `qemu-riscv32-static`, use that name instead.
-
-Use `-x` or `--execute` to assemble and run a standalone TAC file. This mode
-looks for `llvm-mc`, `ld.lld`, and `qemu-riscv32` (or `qemu-riscv32-static`) in
-`PATH` and returns the guest's exit code.
+The inspection modes print the token stream, AST or textual TAC respectively.
+Assembly and inspection modes read MiniC++ from stdin if the path is omitted.
+Diagnostics go to stderr. Use one mode per invocation and put `--` before a
+filename that begins with a dash.
 
 ```sh
-./build/debug/src/int3402e -x tests/codegen/tac/documented.tac
+./build/debug/src/int3402e --dump-token tests/corpus/documented.cpp
+./build/debug/src/int3402e --dump-ast tests/corpus/documented.cpp
+./build/debug/src/int3402e --dump-ir tests/corpus/documented.cpp
+printf 'print(42);\n' | ./build/debug/src/int3402e
 ```
 
 ## Current focus
@@ -112,8 +112,8 @@ Each `.tac` fixture in [tests/codegen/tac](tests/codegen/tac) has a JSON
 `.expected` file with `stdout` and `exit_code` fields. The harness runs fixtures
 through the CLI, compares stdout byte for byte and treats a `null` exit code as
 an expected five-second timeout.
-The same suite compiles each source corpus fixture with `-S`, assembles and
-links the result, then compares QEMU output and exit status with its `.expected`.
+The same suite runs each source corpus fixture through `-x` and compares
+QEMU output and exit status with its `.expected`.
 
 ## MiniC++ source corpus
 

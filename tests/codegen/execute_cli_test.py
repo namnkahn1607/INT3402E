@@ -31,19 +31,31 @@ def main(compiler):
         source_program = b"int x = 6;\nprint(x * 7);\n"
         cpp = "-fixture with spaces.cpp"
         (directory / cpp).write_bytes(source_program)
-        emitted = run("-S", "--", cpp)
-        for fragment in (b"_start:\n", b"mul t0, t0, t1\n",
+        emitted = run("--", cpp)
+        for fragment in (b"    .text\n", b"    mul ",
                          b"call __print_int\n", b".Lslot_var_x.1:\n"):
             if fragment not in emitted.stdout:
                 raise AssertionError(f"missing {fragment!r} in generated assembly")
+        for wrapper in (b"_start", b"__print_int:\n", b"ecall", b".note.GNU-stack",
+                        b".option norelax"):
+            if wrapper in emitted.stdout:
+                raise AssertionError(f"unexpected {wrapper!r} in assembly fragment")
         check(emitted, 0, stdout=emitted.stdout)
-        check(run("-S", stdin=source_program), 0, stdout=emitted.stdout)
-        check(run("-S", "--dump-ir", cpp), 1, diagnostic=b"Usage:")
-        check(run("-S", "-x", cpp), 1, diagnostic=b"Usage:")
-        check(run("-S", stdin=b"print(010);\n"), 1, diagnostic=b"leading-zero integer literal")
-        check(run("-S", stdin=b"int x = ;\n"), 1, diagnostic=b"expected an expression")
-        check(run("-S", stdin=b"print(missing);\n"), 1,
+        check(run(stdin=source_program), 0, stdout=emitted.stdout)
+        check(run("-S", "--", cpp), 1, diagnostic=b"Usage:")
+        check(run("--dump-token", "-execute", "--", cpp), 1, diagnostic=b"Usage:")
+        check(run(stdin=b"print(010);\n"), 1, diagnostic=b"leading-zero integer literal")
+        check(run(stdin=b"int x = ;\n"), 1, diagnostic=b"expected an expression")
+        check(run(stdin=b"print(missing);\n"), 1,
               diagnostic=b"use of undeclared identifier")
+        check(run("-x", "invalid.cpp"), 1, diagnostic=b"cannot open source")
+        (directory / "invalid.cpp").write_text("print(missing);\n", encoding="ascii")
+        check(run("-x", "invalid.cpp"), 1, diagnostic=b"use of undeclared identifier")
+
+        tokens = run("--dump-token", stdin=b"int x = ;\n")
+        check(tokens, 0, stdout=tokens.stdout)
+        if b'lexeme = "int"\n' not in tokens.stdout or b'lexeme = ";"\n' not in tokens.stdout:
+            raise AssertionError(f"missing token output: {tokens.stdout!r}")
 
         source = "-fixture with spaces.tac"
         (directory / source).write_text("print 42\n", encoding="ascii")
@@ -61,6 +73,7 @@ def main(compiler):
 
         write_tool(tools / "qemu-riscv32-static", "printf 'guest\\n'\nexit 37")
         check(run("--execute", "--", source), 37, stdout=b"guest\n")
+        check(run("-execute", "--", cpp), 37, stdout=b"guest\n")
 
         write_tool(tools / "ld.lld", "exit 9")
         check(run("-x", "--", source), 1, diagnostic=b"RV32IM link failed")

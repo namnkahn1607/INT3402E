@@ -502,9 +502,11 @@ TEST(TacInterpreterTest, EvaluatesConditionalBranchTruthinessAcrossOperandKinds)
 
     auto run_branch = [](BranchCond cond, const Operand& value, std::optional<Place> init) {
         Program program;
+        program.instructions.reserve(7);
         if (init) program.instructions.emplace_back(CopyInst{.dst = *init, .src = value});
         const Operand cond_operand = init ? ToOperand(*init) : value;
-        program.instructions.emplace_back(CondGotoInst{.cond = cond, .value = cond_operand, .target = Label{0}});
+        program.instructions.emplace_back(
+            CondGotoInst{.cond = cond, .value = cond_operand, .target = Label{0}});
         program.instructions.emplace_back(PrintInst{Int{0}});
         program.instructions.emplace_back(GotoInst{Label{1}});
         program.instructions.emplace_back(LabelInst{Label{0}});

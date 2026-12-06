@@ -24,9 +24,26 @@ def main(compiler):
         tools.mkdir()
         environment = {**os.environ, "PATH": str(tools), "TMPDIR": str(directory)}
 
-        def run(*args):
+        def run(*args, stdin=b""):
             return subprocess.run([compiler, *args], cwd=directory, env=environment,
-                                  capture_output=True, timeout=5)
+                                  input=stdin, capture_output=True, timeout=5)
+
+        source_program = b"int x = 6;\nprint(x * 7);\n"
+        cpp = "-fixture with spaces.cpp"
+        (directory / cpp).write_bytes(source_program)
+        emitted = run("-S", "--", cpp)
+        for fragment in (b"_start:\n", b"mul t0, t0, t1\n",
+                         b"call __print_int\n", b".Lslot_var_x.1:\n"):
+            if fragment not in emitted.stdout:
+                raise AssertionError(f"missing {fragment!r} in generated assembly")
+        check(emitted, 0, stdout=emitted.stdout)
+        check(run("-S", stdin=source_program), 0, stdout=emitted.stdout)
+        check(run("-S", "--dump-ir", cpp), 1, diagnostic=b"Usage:")
+        check(run("-S", "-x", cpp), 1, diagnostic=b"Usage:")
+        check(run("-S", stdin=b"print(010);\n"), 1, diagnostic=b"leading-zero integer literal")
+        check(run("-S", stdin=b"int x = ;\n"), 1, diagnostic=b"expected an expression")
+        check(run("-S", stdin=b"print(missing);\n"), 1,
+              diagnostic=b"use of undeclared identifier")
 
         source = "-fixture with spaces.tac"
         (directory / source).write_text("print 42\n", encoding="ascii")

@@ -8,6 +8,7 @@
 
 #include "ast/translation_unit.h"
 #include "codegen/execute.h"
+#include "codegen/riscv.h"
 #include "common/diagnostic.h"
 #include "common/source.h"
 #include "ir/lowering.h"
@@ -19,10 +20,10 @@
 
 namespace {
 
-enum class Mode : std::uint8_t { DumpAst, DumpIr, Execute };
+enum class Mode : std::uint8_t { DumpAst, DumpIr, EmitAssembly, Execute };
 
 int Usage() {
-    std::cerr << "Usage: int3402e [--dump-ast|--dump-ir] [--] [source-file]\n"
+    std::cerr << "Usage: int3402e [--dump-ast|--dump-ir|-S] [--] [source-file]\n"
                  "       int3402e (-x|--execute) [--] file.tac\n";
     return 1;
 }
@@ -44,6 +45,9 @@ int main(int argc, char* argv[]) {
         } else if (!positional && arg == "--dump-ir") {
             if (mode) return Usage();
             mode = Mode::DumpIr;
+        } else if (!positional && arg == "-S") {
+            if (mode) return Usage();
+            mode = Mode::EmitAssembly;
         } else if (!positional && (arg == "-x" || arg == "--execute")) {
             if (mode) return Usage();
             mode = Mode::Execute;
@@ -87,7 +91,7 @@ int main(int argc, char* argv[]) {
     lexer::Lexer lex{diag};
     const auto   tokens = lex.Tokenize(source);
 
-    if (mode == Mode::DumpAst || mode == Mode::DumpIr) {
+    if (mode == Mode::DumpAst || mode == Mode::DumpIr || mode == Mode::EmitAssembly) {
         parser::Parser parser{source, tokens, diag};
         auto           result = parser.ParseTranslationUnit();
         if (mode == Mode::DumpAst) {
@@ -114,7 +118,15 @@ int main(int argc, char* argv[]) {
         if (diag.HasErrors()) return 1;
 
         const auto program = ir::Lower(*result);
-        ir::PrintTac(program, std::cout);
+        if (mode == Mode::EmitAssembly) {
+            codegen::GenerateRiscv(program, std::cout);
+            if (!std::cout.flush()) {
+                std::cerr << "Failed to write RISC-V assembly\n";
+                return 1;
+            }
+        } else {
+            ir::PrintTac(program, std::cout);
+        }
         return 0;
     }
 

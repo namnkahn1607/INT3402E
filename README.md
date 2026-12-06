@@ -40,6 +40,21 @@ printf 'int answer = 42;\n' | ./build/debug/src/int3402e
 
 It prints diagnostic messages to stderr.
 
+`--dump-ir` writes TAC for MiniC++ source to stdout. `-S` takes the same
+source and writes RV32IM assembly to stdout. To keep both intermediate forms
+and run the result, use the following commands from the repository root.
+
+```sh
+./build/debug/src/int3402e --dump-ir tests/corpus/documented.cpp > /tmp/documented.tac
+./build/debug/src/int3402e -S tests/corpus/documented.cpp > /tmp/documented.s
+llvm-mc -triple=riscv32-unknown-linux-gnu -mattr=+m -filetype=obj /tmp/documented.s -o /tmp/documented.o
+ld.lld -m elf32lriscv /tmp/documented.o -o /tmp/documented-rv32
+qemu-riscv32 /tmp/documented-rv32
+```
+
+This example prints two lines containing `10` and exits with status `0`.
+If your QEMU binary is named `qemu-riscv32-static`, use that name instead.
+
 Use `-x` or `--execute` to assemble and run a standalone TAC file. This mode
 looks for `llvm-mc`, `ld.lld`, and `qemu-riscv32` (or `qemu-riscv32-static`) in
 `PATH` and returns the guest's exit code.
@@ -97,6 +112,8 @@ Each `.tac` fixture in [tests/codegen/tac](tests/codegen/tac) has a JSON
 `.expected` file with `stdout` and `exit_code` fields. The harness runs fixtures
 through the CLI, compares stdout byte for byte and treats a `null` exit code as
 an expected five-second timeout.
+The same suite compiles each source corpus fixture with `-S`, assembles and
+links the result, then compares QEMU output and exit status with its `.expected`.
 
 ## MiniC++ source corpus
 

@@ -500,17 +500,16 @@ TEST(TacInterpreterTest, EvaluatesConditionalBranchTruthinessAcrossOperandKinds)
     const Var                         v{.name = "v", .id = 1};
     const std::array<std::int32_t, 4> values{0, 1, -1, kMinInt};
 
-    auto run_branch = [](BranchCond cond, Operand value, std::optional<Place> init) {
+    auto run_branch = [](BranchCond cond, const Operand& value, std::optional<Place> init) {
         Program program;
-        if (init) program.instructions.push_back(CopyInst{.dst = *init, .src = value});
+        if (init) program.instructions.emplace_back(CopyInst{.dst = *init, .src = value});
         const Operand cond_operand = init ? ToOperand(*init) : value;
-        program.instructions.push_back(
-            CondGotoInst{.cond = cond, .value = cond_operand, .target = Label{0}});
-        program.instructions.push_back(PrintInst{Int{0}});
-        program.instructions.push_back(GotoInst{Label{1}});
-        program.instructions.push_back(LabelInst{Label{0}});
-        program.instructions.push_back(PrintInst{Int{1}});
-        program.instructions.push_back(LabelInst{Label{1}});
+        program.instructions.emplace_back(CondGotoInst{.cond = cond, .value = cond_operand, .target = Label{0}});
+        program.instructions.emplace_back(PrintInst{Int{0}});
+        program.instructions.emplace_back(GotoInst{Label{1}});
+        program.instructions.emplace_back(LabelInst{Label{0}});
+        program.instructions.emplace_back(PrintInst{Int{1}});
+        program.instructions.emplace_back(LabelInst{Label{1}});
 
         std::ostringstream out;
         const auto         res = InterpretTac(program, out);

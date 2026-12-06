@@ -15,8 +15,6 @@
 
 #include "codegen/riscv.h"
 
-extern char** environ;
-
 namespace codegen {
 namespace {
 class TemporaryDirectory {
@@ -48,6 +46,7 @@ public:
 
 int RunTool(std::vector<std::string> args, std::ostream& errors, const char* fallback = nullptr) {
     std::vector<char*> argv;
+    argv.reserve(args.size());
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
 

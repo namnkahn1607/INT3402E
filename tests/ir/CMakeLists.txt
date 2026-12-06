@@ -27,3 +27,11 @@ target_link_libraries(lowering_test PRIVATE
     int3402e_options
     GTest::gtest_main)
 gtest_discover_tests(lowering_test PROPERTIES TIMEOUT 10)
+
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME DumpIrCli
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/dump_ir_cli_test.py"
+            "$<TARGET_FILE:int3402e>")
+    set_tests_properties(DumpIrCli PROPERTIES TIMEOUT 15)
+endif()

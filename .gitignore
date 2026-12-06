@@ -8,4 +8,3 @@ out/
 .clangd
 .neocmakelint.toml
 compile_commands.json
-sample.c

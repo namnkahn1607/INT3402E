@@ -31,34 +31,38 @@ cmake --build --preset debug --parallel
 ctest --preset debug
 ```
 
-Pass a C/C++ source file to print its RV32IM assembly body to stdout. The
-body includes code and storage slots. It omits the Linux entry point, exit
-sequence and print runtime definition. Use `-x` when you want to run the program.
+Pass a MiniC++ source file or a `.tac` file to print RV32IM assembly to stdout.
+The assembly fragment includes the program's code and storage slots. It omits
+the Linux entry point, exit sequence and print runtime definition.
 
 ```sh
 ./build/debug/src/int3402e tests/corpus/documented.cpp
 ./build/debug/src/int3402e -O1 tests/corpus/documented.cpp > /tmp/documented.s
+./build/debug/src/int3402e tests/codegen/tac/documented.tac
 ./build/debug/src/int3402e -x tests/corpus/documented.cpp
 ./build/debug/src/int3402e -O1 -x tests/corpus/documented.cpp
 ```
 
-`-O1` enables the TAC optimization pass (default `-O0`) for source inputs.
+`-O1` enables TAC optimization. Omitting the flag uses `-O0`. An explicit
+`-O0` or `-O1` is accepted only for source input with `--dump-tac`, default
+assembly output or execution. A `.tac` input goes directly to codegen and
+supports assembly output and execution.
+
 `-x` and `-execute` (also spelled `--execute`) build and run the full executable
-on QEMU and return the guest's exit code. They take one source file or one
-`.tac` file (`.tac` files enter before codegen and also work in default assembly
-mode). The example above prints two lines containing `10` and exits with
-status `0`. Execution uses `llvm-mc`, `ld.lld` and `qemu-riscv32` (or
-`qemu-riscv32-static`) in `PATH`.
+on QEMU and return the guest's exit code. Execution requires an explicit source
+or `.tac` path and uses `llvm-mc`, `ld.lld` and `qemu-riscv32` (or
+`qemu-riscv32-static`) in `PATH`. The documented example prints two lines
+containing `10` and exits with status `0`.
 
 ```sh
 ./build/debug/src/int3402e -execute tests/codegen/tac/documented.tac
 ```
 
-The inspection modes print the token stream, AST or textual TAC respectively.
-Assembly and inspection modes read C/C++ from stdin if the path is omitted.
-Diagnostics go to stderr. Use one mode per invocation and put `--` before a
-filename that begins with a dash. See [docs/CLI.md](docs/CLI.md) for the full
-CLI specification.
+The inspection modes print the token stream, syntax AST or textual TAC
+respectively. Assembly and inspection modes read MiniC++ from stdin if the path
+is omitted. Diagnostics go to stderr. Use at most one output mode and one
+optimization flag per invocation. Put `--` before a filename that begins with
+a dash. See [docs/CLI.md](docs/CLI.md) for the full CLI specification.
 
 ```sh
 ./build/debug/src/int3402e --dump-token tests/corpus/documented.cpp
@@ -126,7 +130,7 @@ The [source corpus](tests/corpus) pairs `.cpp` files with JSON `.expected`
 files containing `stdout` and `exit_code`. The g++ oracle wraps each fixture in
 `main`, supplies `print` overloads for `int` and `bool`, and compiles with
 `-fwrapv` to match TAC's signed arithmetic. Corpus cases use defined C/C++
-behavior and avoid implicit conversions between `int` and `bool`, 
+behavior and avoid implicit conversions between `int` and `bool`,
 unparenthesized comparison chains, and decimal literals with leading zeroes.
 
 Run the oracle checks with `ctest --preset debug -L oracle` after configuring

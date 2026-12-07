@@ -5,7 +5,6 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 
@@ -59,17 +58,12 @@ private:
         program_.instructions.emplace_back(std::in_place_type<Inst>, std::forward<Args>(args)...);
     }
 
-    std::uint32_t NextVarId() {
-        Require(next_var_id_ < std::numeric_limits<std::uint32_t>::max(),
+    static Var LowerVar(const ast::VarDecl* decl) {
+        Require(decl != nullptr, "DeclRefExpr missing sema resolved_decl");
+        Require(decl->symbol_id != 0, "VarDecl missing sema symbol ID");
+        Require(decl->symbol_id < std::numeric_limits<std::uint32_t>::max(),
                 "TAC variable counter overflow");
-        return next_var_id_++;
-    }
-
-    Var RegisterVar(const ast::VarDecl& decl) {
-        const auto id            = NextVarId();
-        const auto [_, inserted] = vars_.emplace(&decl, id);
-        Require(inserted, "VarDecl lowered more than once");
-        return Var{.name = decl.name, .id = id};
+        return Var{.name = decl->name, .id = static_cast<std::uint32_t>(decl->symbol_id)};
     }
 
     Temp NextTemp() {
@@ -82,13 +76,6 @@ private:
         Require(next_label_id_ < std::numeric_limits<std::uint32_t>::max(),
                 "TAC label counter overflow");
         return Label{next_label_id_++};
-    }
-
-    Var LookupVar(const ast::VarDecl* decl) const {
-        Require(decl != nullptr, "DeclRefExpr missing sema resolved_decl");
-        const auto it = vars_.find(decl);
-        Require(it != vars_.end(), "DeclRefExpr references unregistered VarDecl");
-        return Var{.name = decl->name, .id = it->second};
     }
 
     Operand LowerExpr(const ast::Expr& expr) {
@@ -106,7 +93,7 @@ private:
             }
             case ast::ExprKind::DeclRef: {
                 const auto& ref = dynamic_cast<const ast::DeclRefExpr&>(expr);
-                return LookupVar(ref.resolved_decl);
+                return LowerVar(ref.resolved_decl);
             }
             case ast::ExprKind::Binary: {
                 const auto& bin = dynamic_cast<const ast::BinaryExpr&>(expr);
@@ -163,13 +150,11 @@ private:
 
     void LowerVarDecl(const ast::VarDecl& decl) {
         if (decl.init == nullptr) {
-            Emit<CopyInst>(RegisterVar(decl), Int{0});
+            Emit<CopyInst>(LowerVar(&decl), Int{0});
             return;
         }
-        // Lower the initializer before registering `decl` so any unrejected
-        // self-reference triggers `LookupVar`'s unregistered-declaration ICE.
         auto value = LowerExpr(*decl.init);
-        Emit<CopyInst>(RegisterVar(decl), std::move(value));
+        Emit<CopyInst>(LowerVar(&decl), std::move(value));
     }
 
     void LowerAssignStmt(const ast::AssignStmt& stmt) {
@@ -178,7 +163,7 @@ private:
         Require(stmt.target->resolved_type.has_value(),
                 "AssignStmt target missing sema resolved_type");
         auto value = LowerExpr(*stmt.value);
-        Emit<CopyInst>(LookupVar(stmt.target->resolved_decl), std::move(value));
+        Emit<CopyInst>(LowerVar(stmt.target->resolved_decl), std::move(value));
     }
 
     void LowerIfStmt(const ast::IfStmt& stmt) {
@@ -245,11 +230,9 @@ private:
         Emit<PrintInst>(LowerExpr(*stmt.value));
     }
 
-    Program                                                program_;
-    std::uint32_t                                          next_var_id_   = 1;
-    std::uint32_t                                          next_temp_id_  = 0;
-    std::uint32_t                                          next_label_id_ = 0;
-    std::unordered_map<const ast::VarDecl*, std::uint32_t> vars_;
+    Program       program_;
+    std::uint32_t next_temp_id_  = 0;
+    std::uint32_t next_label_id_ = 0;
 };
 
 }  // namespace

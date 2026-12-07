@@ -19,9 +19,9 @@
 namespace opt {
 namespace {
 
-std::vector<std::filesystem::path> ListFixtures(const char* dir, const char* extension) {
+std::vector<std::filesystem::path> ListFixtures(const auto& entries, const char* extension) {
     std::vector<std::filesystem::path> files;
-    for (const auto& entry : std::filesystem::directory_iterator{dir}) {
+    for (const auto& entry : entries) {
         if (entry.is_regular_file() && entry.path().extension() == extension) {
             files.push_back(entry.path());
         }
@@ -52,7 +52,8 @@ ir::Program LowerSourceFile(const std::filesystem::path& path) {
 }
 
 TEST(OptCorpusTest, AllLoweredCorpusFixturesPassGateOptimizeAndAblations) {
-    const auto fixtures = ListFixtures(INT3402E_CORPUS_DIR, ".cpp");
+    const auto fixtures =
+        ListFixtures(std::filesystem::recursive_directory_iterator{INT3402E_CORPUS_DIR}, ".cpp");
     ASSERT_FALSE(fixtures.empty());
 
     const std::array<OptimizeOptions, 5> configs{{
@@ -74,7 +75,8 @@ TEST(OptCorpusTest, AllLoweredCorpusFixturesPassGateOptimizeAndAblations) {
 }
 
 TEST(OptCorpusTest, AllStandaloneTacFixturesPassGateAndOptimize) {
-    const auto fixtures = ListFixtures(INT3402E_TAC_FIXTURE_DIR, ".tac");
+    const auto fixtures =
+        ListFixtures(std::filesystem::directory_iterator{INT3402E_TAC_FIXTURE_DIR}, ".tac");
     ASSERT_FALSE(fixtures.empty());
 
     for (const auto& path : fixtures) {

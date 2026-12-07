@@ -30,21 +30,32 @@ cmake --install build/debug --prefix ~/.local
 
 Ensure `~/.local/bin` is on your `PATH` (or invoke `./build/debug/bin/int3402e` directly without installing, e.g. during active development; `release` works identically with `build/release`).
 
-Pass a C/C++ subset source file or a `.tac` file to print RV32IM assembly to stdout.
-The assembly fragment includes the program's code and storage slots. It omits
-the Linux entry point, exit sequence and print runtime definition.
+Pass a `.cpp` file to compile it. The compiler writes three files beside the
+source, using the same base name.
+
+- `.tac` contains the final three-address code.
+- `.s` contains standalone RV32IM assembly, including the Linux entry point
+  and any required runtime code.
+- `.log` contains the compilation status, errors, available symbol table and
+  TAC quadruples as UTF-8 JSON. The compiler also writes it on failure when
+  the output directory allows it.
+
+Use `-S` to print an assembly fragment for inspection. Passing a `.tac` file
+or reading source from stdin also prints the fragment by default.
 
 ```sh
-int3402e tests/corpus/documented.cpp
-int3402e -O1 tests/corpus/documented.cpp > /tmp/documented.s
+source_file=tests/corpus/documented/documented.cpp
+int3402e "$source_file"
+python3 -m json.tool tests/corpus/documented/documented.log
+int3402e -S -O1 "$source_file"
 int3402e tests/codegen/tac/documented.tac
-int3402e -x tests/corpus/documented.cpp
-int3402e -O1 -x tests/corpus/documented.cpp
+int3402e -x "$source_file"
+int3402e -O1 -x "$source_file"
 ```
 
 `-O1` enables TAC optimization. Omitting the flag uses `-O0`. An explicit
-`-O0` or `-O1` is accepted only for source input with `--dump-tac`, default
-assembly output or execution. A `.tac` input goes directly to codegen and
+`-O0` or `-O1` is accepted only for source input with `--dump-tac`, compilation,
+assembly inspection or execution. A `.tac` input goes directly to codegen and
 supports assembly output and execution.
 
 `-x` and `-execute` (also spelled `--execute`) build and run the full executable
@@ -61,13 +72,14 @@ The inspection modes print the token stream, syntax AST or textual TAC
 respectively. Assembly and inspection modes read source in C++ from stdin if
 the path is omitted. Diagnostics go to stderr. Use at most one output mode and
 one optimization flag per invocation. Put `--` before a filename that begins
-with a dash. See [CLI.md](docs/CLI.md) for the full CLI specification.
+with a dash. See [docs/CLI.md](docs/CLI.md) for the full CLI specification.
 
 ```sh
-int3402e --dump-token tests/corpus/documented.cpp
-int3402e --dump-ast tests/corpus/documented.cpp
-int3402e --dump-tac tests/corpus/documented.cpp
-int3402e --dump-tac -O1 tests/corpus/documented.cpp
+source_file=tests/corpus/documented/documented.cpp
+int3402e --dump-token "$source_file"
+int3402e --dump-ast "$source_file"
+int3402e --dump-tac "$source_file"
+int3402e --dump-tac -O1 "$source_file"
 printf 'print(42);\n' | int3402e
 ```
 
@@ -123,11 +135,13 @@ QEMU output and exit status with its `.expected`.
 
 ## Source corpus
 
-The [source corpus](tests/corpus) pairs `.cpp` files with JSON `.expected`
-files containing `stdout` and `exit_code`. The g++ oracle wraps each fixture in
-`main`, supplies `print` overloads for `int` and `bool`, and compiles with
-`-fwrapv` to match TAC's signed arithmetic. Corpus cases use defined C/C++
-behavior and avoid implicit conversions between `int` and `bool`,
+Each fixture in the [source corpus](tests/corpus) has its own directory with
+a `.cpp` source file and a JSON `.expected` file containing `stdout` and
+`exit_code`. Running the compiler on the source file puts the generated
+`.tac`, `.s` and `.log` files in that fixture directory. The g++ oracle wraps
+each fixture in `main`, supplies `print` overloads for `int` and `bool`, and
+compiles with `-fwrapv` to match TAC's signed arithmetic. Corpus cases use
+defined C/C++ behavior and avoid implicit conversions between `int` and `bool`,
 unparenthesized comparison chains, and decimal literals with leading zeroes.
 
 Run the oracle checks with `ctest --preset debug -L oracle` after configuring

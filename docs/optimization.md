@@ -28,7 +28,7 @@ The interpreter gate (Section 4) is **not** a compiler stage. It lives in the te
 
 CLI semantics (full specification in `docs/CLI.md`):
 
-- `-O0` is the default and the baseline. `-O1` enables the optimizer. Both apply only to pipelines that reach `opt` on source inputs (`--dump-tac`, default RV32IM assembly fragment, and `-x`/`-execute`/`--execute` on source files).
+- `-O0` is the default and the baseline. `-O1` enables the optimizer. Both apply only to pipelines that reach `opt` on source inputs (default compilation, assembly output, `--dump-tac`, and `-x`/`-execute`/`--execute`).
 - `-O0` / `-O1` combined with `.tac` inputs (including `-x` on `.tac`), `--dump-ast`, or `--dump-token` is rejected with `Usage()` (exit 1). Silently ignoring the flag would hide a wrong assumption about what ran.
 - Two `-O` flags in one command line (including `-O0 -O1`) are rejected with `Usage()`, consistent with the existing mode flags.
 - `.tac` inputs enter directly before `codegen` and never optimize (`-x` on `.tac` keeps standalone back-half tests exercising exactly what they contain).

@@ -2,7 +2,7 @@ find_package(Python3 QUIET COMPONENTS Interpreter)
 find_program(INT3402E_GXX NAMES g++)
 
 if(Python3_Interpreter_FOUND AND INT3402E_GXX)
-    file(GLOB fixtures CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+    file(GLOB_RECURSE fixtures CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
     foreach(fixture IN LISTS fixtures)
         get_filename_component(name "${fixture}" NAME_WE)
         add_test(NAME "SourceOracle.${name}"

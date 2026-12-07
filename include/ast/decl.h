@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -28,6 +29,7 @@ struct VarDecl : Decl {
     Type        type;
     std::string name;
     ExprPtr     init;  // `nullptr` if uninitialized
+    std::size_t symbol_id = 0;  // Set by Sema when the declaration binds successfully.
 
     VarDecl(common::Location l, Type t, std::string n, ExprPtr i = nullptr)
         : Decl{DeclKind::Var, l}, type{t}, name{std::move(n)}, init(std::move(i)) {}

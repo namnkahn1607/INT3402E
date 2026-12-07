@@ -121,9 +121,9 @@ std::optional<ExpectedOutcome> ParseExpectedJson(std::string_view input) {
     return ExpectedOutcome{.stdout_text = std::move(*stdout_text), .exit_code = *exit_code};
 }
 
-std::vector<std::filesystem::path> ListFixtures(const char* dir, std::string_view ext) {
+std::vector<std::filesystem::path> ListFixtures(const auto& entries, std::string_view ext) {
     std::vector<std::filesystem::path> fixtures;
-    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+    for (const auto& entry : entries) {
         if (entry.is_regular_file() && entry.path().extension() == ext) {
             fixtures.push_back(entry.path());
         }
@@ -745,7 +745,8 @@ print(x);
 }
 
 TEST(TacInterpreterTest, MatchesExpectedForAllLoweredCorpusFixtures) {
-    const auto fixtures = ListFixtures(INT3402E_CORPUS_DIR, ".cpp");
+    const auto fixtures =
+        ListFixtures(std::filesystem::recursive_directory_iterator{INT3402E_CORPUS_DIR}, ".cpp");
     ASSERT_FALSE(fixtures.empty());
 
     for (const auto& path : fixtures) {
@@ -775,7 +776,8 @@ TEST(TacInterpreterTest, MatchesExpectedForAllLoweredCorpusFixtures) {
 }
 
 TEST(TacInterpreterTest, MatchesExpectedForAllStandaloneTacFixtures) {
-    const auto fixtures = ListFixtures(INT3402E_TAC_FIXTURE_DIR, ".tac");
+    const auto fixtures =
+        ListFixtures(std::filesystem::directory_iterator{INT3402E_TAC_FIXTURE_DIR}, ".tac");
     ASSERT_FALSE(fixtures.empty());
 
     for (const auto& path : fixtures) {

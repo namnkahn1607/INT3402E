@@ -43,6 +43,8 @@ std::string_view BinaryOpSpelling(ast::BinaryOp op) {
 SemanticAnalyzer::SemanticAnalyzer(common::DiagnosisEngine& diag) : diag_{diag} {}
 
 void SemanticAnalyzer::Analyze(ast::TranslationUnit& unit) {
+    scopes_ = {};
+    symbols_.clear();
     ScopeGuard file_scope{scopes_};
     for (const auto& stmt : unit.statements) {
         assert(stmt && "TranslationUnit has null top-level statement");
@@ -83,8 +85,16 @@ void SemanticAnalyzer::CheckVarDecl(ast::VarDecl& decl) {
     const bool  has_init = decl.init != nullptr;
     const auto* prev     = scopes_.Declare(decl, /*initializing=*/has_init);
     if (prev != nullptr) {
+        decl.symbol_id = 0;
         ReportError(decl.loc, "redeclaration of '" + decl.name + "'",
                     {common::Note{.loc = prev->loc, .message = "previous declaration is here"}});
+    } else {
+        decl.symbol_id = symbols_.size() + 1;
+        symbols_.push_back({.id    = decl.symbol_id,
+                            .name  = decl.name,
+                            .type  = TypeName(decl.type),
+                            .scope = scopes_.CurrentId(),
+                            .line  = decl.loc.line});
     }
 
     if (!has_init) return;

@@ -42,7 +42,7 @@ def main(compiler):
         source_program = b"int x = 6;\nprint(x * 7);\n"
         cpp = "-fixture with spaces.cpp"
         (directory / cpp).write_bytes(source_program)
-        emitted = run("--", cpp)
+        emitted = run("-S", "--", cpp)
         for fragment in (
             b"    .text\n",
             b"    mul ",
@@ -61,10 +61,10 @@ def main(compiler):
             if wrapper in emitted.stdout:
                 raise AssertionError(f"unexpected {wrapper!r} in assembly fragment")
         check(emitted, 0, stdout=emitted.stdout)
-        check(run("-O0", "--", cpp), 0, stdout=emitted.stdout)
+        check(run("-O0", "-S", "--", cpp), 0, stdout=emitted.stdout)
         check(run(stdin=source_program), 0, stdout=emitted.stdout)
 
-        optimized = run("-O1", "--", cpp)
+        optimized = run("-O1", "-S", "--", cpp)
         check(optimized, 0, stdout=optimized.stdout)
         for fragment in (b"    .text\n", b"    li a0, 42\n", b"call __print_int\n"):
             if fragment not in optimized.stdout:
@@ -77,7 +77,7 @@ def main(compiler):
                     f"unexpected {unoptimized!r} in -O1 assembly: {optimized.stdout!r}"
                 )
 
-        check(run("-S", "--", cpp), 1, diagnostic=b"Usage:")
+        check(run("-S", "-x", "--", cpp), 1, diagnostic=b"Usage:")
         check(run("--dump-ir", "--", cpp), 1, diagnostic=b"Usage:")
         check(run("-O0", "-O1", "--", cpp), 1, diagnostic=b"Usage:")
         check(run("--dump-token", "-O1", "--", cpp), 1, diagnostic=b"Usage:")

@@ -77,7 +77,8 @@ std::size_t Utf8Length(std::string_view remaining) {
         (first == 0xf0 && second < 0x90) || (first == 0xf4 && second >= 0x90)) {
         return 0;
     }
-    for (const unsigned char byte : remaining.substr(1, length - 1)) {
+    for (const char character : remaining.substr(1, length - 1)) {
+        const auto byte = static_cast<unsigned char>(character);
         if (byte < 0x80 || byte > 0xbf) return 0;
     }
     return length;
@@ -184,7 +185,7 @@ private:
 
     template <typename... T>
     void Value(const std::variant<T...>& value) const {
-        std::visit([this](const auto& operand) { Value(operand); }, value);
+        std::visit([this](const auto& operand) { this->Value(operand); }, value);
     }
 
     std::ostream& out_;

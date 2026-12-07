@@ -2,7 +2,7 @@ print(1 + 2 * 3);
 print((1 + 2) * 3);
 
 int high = 2147483647;
-int low = high + 1;
+int low  = high + 1;
 print(high);
 print(low);
 print(low + low);

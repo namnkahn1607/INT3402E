@@ -16,6 +16,8 @@
 #include <utility>
 #include <variant>
 
+#include "ir/tac_eval.h"
+
 namespace ir {
 namespace {
 
@@ -41,14 +43,6 @@ std::string FormatTemp(Temp temp) { return 't' + std::to_string(temp.id); }
 
 std::string FormatLabel(Label label) { return 'L' + std::to_string(label.id); }
 
-bool ShouldBranch(BranchCond cond, std::int32_t value) {
-    switch (cond) {
-        case BranchCond::IfFalse: return value == 0;
-        case BranchCond::IfTrue: return value != 0;
-    }
-    Ice("unhandled BranchCond in TAC interpreter");
-}
-
 bool WriteDecimalLine(std::int32_t value, std::ostream& out) {
     std::array<char, 16> buffer{};
     const auto [ptr, ec] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
@@ -56,21 +50,6 @@ bool WriteDecimalLine(std::int32_t value, std::ostream& out) {
     out.write(buffer.data(), static_cast<std::streamsize>(ptr - buffer.data()));
     out.put('\n');
     return static_cast<bool>(out);
-}
-
-std::int32_t EvalBinOp(BinOp op, std::int32_t lhs, std::int32_t rhs) {
-    switch (op) {
-        case BinOp::Add:
-            return static_cast<std::int32_t>(static_cast<std::uint32_t>(lhs) +
-                                             static_cast<std::uint32_t>(rhs));
-        case BinOp::Mul:
-            return static_cast<std::int32_t>(static_cast<std::uint32_t>(lhs) *
-                                             static_cast<std::uint32_t>(rhs));
-        case BinOp::Eq: return lhs == rhs ? 1 : 0;
-        case BinOp::Gt: return lhs > rhs ? 1 : 0;
-        case BinOp::Ge: return lhs >= rhs ? 1 : 0;
-    }
-    Ice("unhandled BinOp in TAC interpreter");
 }
 
 class Interpreter {
@@ -81,14 +60,16 @@ public:
     InterpretResult Run() {
         if (auto err = IndexAndValidateLabels()) return *err;
 
-        std::size_t   pc    = 0;
-        std::uint64_t steps = 0;
+        std::size_t   pc          = 0;
+        std::uint64_t steps       = 0;
+        std::uint64_t label_steps = 0;
 
         while (pc < program_.instructions.size()) {
             if (steps >= options_.step_limit) {
                 return InterpretResult{
                     .status         = InterpretStatus::StepLimitExceeded,
                     .steps_executed = steps,
+                    .label_steps    = label_steps,
                     .pc             = pc,
                     .message        = "instruction step limit exceeded",
                 };
@@ -96,9 +77,10 @@ public:
 
             std::optional<InterpretResult> failure;
             std::visit(
-                [this, &pc, steps, &failure](const auto& inst) {
+                [this, &pc, steps, &label_steps, &failure](const auto& inst) {
                     using T = std::decay_t<decltype(inst)>;
                     if constexpr (std::is_same_v<T, LabelInst>) {
+                        ++label_steps;
                         ++pc;
                     } else if constexpr (std::is_same_v<T, CopyInst>) {
                         std::string error_message;
@@ -183,13 +165,17 @@ public:
                 },
                 program_.instructions[pc]);
 
-            if (failure) return *failure;
+            if (failure) {
+                failure->label_steps = label_steps;
+                return *failure;
+            }
             ++steps;
         }
 
         return InterpretResult{
             .status         = InterpretStatus::Ok,
             .steps_executed = steps,
+            .label_steps    = label_steps,
             .pc             = pc,
             .message        = {},
         };

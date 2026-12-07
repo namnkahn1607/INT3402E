@@ -2,7 +2,8 @@ int sum = 0;
 if (false) {
     print(99);
 }
-if (true) {}
+if (true) {
+}
 if (false) {
     print(99);
 } else {

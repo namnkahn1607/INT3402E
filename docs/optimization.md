@@ -6,7 +6,7 @@ This document specifies the optional middle-end optimizer that transforms TAC in
 
 **In scope (v1):** straight-line analysis with no CFG and no dataflow framework.
 
-1. Constant propagation and folding, including algebraic identities.
+1. Constant propagation and folding, including algebraic identities and removal of self-copies (`x = x`).
 2. Constant-condition branch folding.
 3. Local control-flow cleanup (unreachable code, unreferenced labels, jump-to-next).
 4. Dead pure-instruction elimination by global use counting.
@@ -19,13 +19,20 @@ This document specifies the optional middle-end optimizer that transforms TAC in
 ## 2. Pipeline Position
 
 ```text
-AST → sema → lowering → TAC(O0) ──► interpreter gate ──► optimizer ──► TAC(O1) → codegen
-                          │                                              │
-                          └──────────────── (-O0: skip) ─────────────────┘
+AST → sema → lowering → TAC(O0) ──────► optimizer ──────► TAC(O1) → codegen
+                          │                                   ▲
+                          └─────────── (-O0: skip) ───────────┘
 ```
 
-- `-O0` is the default and the baseline. `-O1` enables the optimizer.
-- `-x` / `--execute` never optimizes. The back-half standalone path stays closed so `.tac` tests exercise exactly what they contain.
+The interpreter gate (Section 4) is **not** a compiler stage. It lives in the test harness and is an API precondition of `optimize()`.
+
+CLI semantics (full specification in `docs/CLI.md`):
+
+- `-O0` is the default and the baseline. `-O1` enables the optimizer. Both apply only to pipelines that reach `opt` on source inputs (`--dump-tac`, default RV32IM assembly fragment, and `-x`/`-execute`/`--execute` on source files).
+- `-O0` / `-O1` combined with `.tac` inputs (including `-x` on `.tac`), `--dump-ast`, or `--dump-token` is rejected with `Usage()` (exit 1). Silently ignoring the flag would hide a wrong assumption about what ran.
+- Two `-O` flags in one command line (including `-O0 -O1`) are rejected with `Usage()`, consistent with the existing mode flags.
+- `.tac` inputs enter directly before `codegen` and never optimize (`-x` on `.tac` keeps standalone back-half tests exercising exactly what they contain).
+- No other CLI flag is added. Debug and ablation controls live in the C++ struct `opt::OptimizeOptions` (bisect limit, per-pass enable toggles), so the CLI shape shared with the back half does not change.
 - The optimizer is a library that links against `ir` only. `codegen` does not link it. Analysis results live in side tables indexed by instruction position; no field is added to `Instruction` or `Operand`.
 
 ## 3. Optimizer Contract
@@ -33,7 +40,7 @@ AST → sema → lowering → TAC(O0) ──► interpreter gate ──► optim
 ### 3.1 Preconditions (input)
 
 - Input is well-formed TAC per `TAC.md` rules 1–7.
-- Input has **already passed the interpreter gate** (Section 4): no execution reads an unwritten slot.
+- No execution reads an unwritten slot (Section 4). For TAC lowered from source this holds by construction (`TAC.md` rule 6: lowering emits `x = 0` for every uninitialized declaration). For hand-written `.tac`, the caller must establish it.
 
 ### 3.2 Postconditions (output)
 
@@ -57,7 +64,15 @@ Several transformations remove a read, which can erase the trap:
 - Dead-instruction elimination deletes reads together with the instruction.
 - Constant propagation replaces a read of `x` with a literal.
 
-**Rule:** the interpreter runs on O0 TAC first, as the validity gate. The optimizer runs only on programs that passed. Never use interp(O1) as the validity check.
+**Rule:** the interpreter runs on O0 TAC first, as the validity gate, and the optimizer runs only on programs that passed. Never use interp(O1) as the validity check.
+
+**Placement.** The gate belongs to the test and verification harness (S3/S4), and is a documented precondition of the `optimize()` API for standalone TAC callers. It must **not** run inside the compiler driver (`-O1`, `--dump-tac -O1`, `-x -O1` on source):
+
+- It would execute the user's program at compile time, conflating compile time with run time.
+- A valid program with an infinite loop (`do {} while (true);`) or more than the step limit would fail to compile at `-O1`.
+- For compiler-lowered TAC, rule 6 already holds by construction, so the gate there only catches lowering bugs.
+
+Trade-off: at `-O1` the compiler itself does not catch a lowering bug that reads an unwritten slot. That protection comes only from every corpus program passing the interpreter first.
 
 ## 5. Observable Behavior
 
@@ -71,12 +86,14 @@ Consequences:
 
 - A jump is deleted only when its direction is decided at compile time (constant condition) or when it targets the immediately following label.
 - A cycle in the CFG is never removed. `L0: goto L0` survives.
-- Passes never increase the dynamic instruction count, so a program that finishes under the interpreter's limit at O0 finishes at O1.
+- Passes never increase the dynamic count of executed items (whether or not labels are counted), so a program that finishes under the interpreter's step limit at O0 finishes at O1.
 - `print` is never deleted, reordered, or duplicated.
 
 ## 6. Passes
 
 All arithmetic uses one shared `eval(op, a, b)` function: `add`/`mul` via `uint32_t` then converted back to `int32_t`, comparisons signed. It is the interpreter's function, exposed through a header of its own (not `tac.h`). Trade-off: a bug in `eval` is invisible when comparing interp(O0) with interp(O1), since both share it. QEMU computes with real `add`/`mul`/`slt`, so the O0/O1 comparison under QEMU still catches it (Section 8).
+
+**Place identity.** A *Place* is a `VAR` or a `TEMP`, identified by its **full token**: `(name, id)` for a `VAR`, `t<n>` for a `TEMP`. Standalone TAC may contain distinct variables with the same numeric id (`a.0` and `a0.0`), so keying any side table by id alone merges distinct slots and miscompiles silently. All tables below (`slot → constant`, `reads[slot]`) key on the full token. `ir/tac.h` is untouched.
 
 ### 6.1 Pass A: Forward scan (propagate, fold, branch-fold)
 
@@ -101,12 +118,14 @@ Fold rules (`c`, `c1`, `c2` literals; `x` a slot):
 | `eq x x` | `dst = 1` |
 | `gt x x` | `dst = 0` |
 | `ge x x` | `dst = 1` |
+| `x = x` (copy of a slot to itself, after substitution) | delete instruction |
 | `ifFalse 0 goto L`, `ifTrue c≠0 goto L` | `goto L` |
 | `ifFalse c≠0 goto L`, `ifTrue 0 goto L` | delete instruction |
 
 Notes:
 
 - The "same slot" rules (`eq x x`, ...) compare slot names, never values.
+- Self-copies arise from legal source such as `x = x + 0;` (`add x 0` folds to `x = x`). If `x` is a known constant, substitution already turned the instruction into `x = c`, so the deletion rule only sees slots of unknown value. Deleting the instruction leaves the table unchanged, which is correct because `x` is unchanged. It also lowers `reads[x]`, which lets Pass C act. Like `mul x 0`, it removes a read, so the Section 4 gate applies.
 - `gt` and `ge` are not commutative: do not swap operands.
 - A fold producing `-2147483648` is legal TAC (`INT` range) and must be printed as that literal.
 - The scan never rewrites a conditional into anything but `goto` or nothing.
@@ -115,9 +134,11 @@ Notes:
 
 1. **Unreachable code.** After an unconditional `goto`, delete every item up to (not including) the next `<label-def>`.
 2. **Jump-to-next.** Delete `goto L` when the next item is `L:`.
-3. **Unreferenced labels.** Delete `<label-def>` whose label is referenced by no remaining jump. This includes a trailing label (valid to delete: falling off the end is the same as branching to it).
+3. **Unreferenced labels.** Delete a `<label-def>` that no remaining jump references. A trailing label is deleted only under this same condition: an unreferenced trailing label is sound to delete because falling off the end and reaching it coincide. A **referenced** trailing label (`L3:` in Section 7) must stay (`TAC.md` rule 2).
 
-Pass A can make a label unreferenced (it deletes the only branch to it). That makes Pass B delete code, which merges blocks and gives Pass A more to propagate. Hence the iteration in Section 6.5.
+**Sub-step order.** Pass B runs 3 → 1 → 2 → 3 and repeats until none of them changes anything (a local fixpoint). Removing an unreferenced label can expose unreachable code, and deleting code can remove the last reference to another label, so a single pass over the three sub-steps is not enough.
+
+Pass A can make a label unreferenced (it deletes the only branch to it). That makes Pass B delete code, which merges blocks and gives Pass A more to propagate. Hence the outer iteration in Section 6.5. Making Pass B reach its own fixpoint reduces the number of outer rounds but does not remove the need for the size-proportional bound there, because Pass A depends on Pass B's result across round boundaries.
 
 ### 6.3 Pass C: Dead pure-instruction elimination
 
@@ -125,9 +146,11 @@ Compute `reads[slot]` = number of times the slot appears as an *operand* anywher
 
 - `print` and jumps are never deleted by this pass.
 - This pass is flow-insensitive and needs no CFG or liveness. It is correct because a slot never read cannot influence anything observable.
-- **Known limitation:** a slot read only by its own update (`i.4 = add i.4 1` in a loop whose only reader is itself) counts as read and survives. Removing such dead cycles needs liveness (tier 2).
+- **Known limitation:** a slot read only by its own update (`i.4 = add i.4 1` in a loop whose only reader is itself) counts as read and survives. Removing such dead cycles needs liveness (tier 2). Self-copy deletion (Section 6.1) handles only the degenerate one-instruction cycle `x = x`, not longer ones.
 
-### 6.4 Pass D: Temp fusion
+### 6.4 Pass D: Copy fusion
+
+`t` and `x` may each be a `VAR` or a `TEMP`. Soundness rests on the read count and adjacency, not on the kind of slot, so a single-use user variable (`int tmp = a + b; x = tmp;`) is fused as well. Trade-off: the user-declared name disappears from `--dump-tac -O1`; since names are already alpha-renamed to `<name>.<id>`, little readability is lost.
 
 Pattern, with the two instructions adjacent and no label between them:
 
@@ -150,13 +173,38 @@ Self-aliasing in `<rhs>` (`x.1 = add x.1 1`) is allowed by `TAC.md` rule 5.
 ### 6.5 Driver
 
 ```text
-repeat (max 16 rounds):
-    changed  = A()  ;  changed |= B()  ;  changed |= C()  ;  changed |= D()
-until !changed
-assert(!changed)   # the cap is a safety net, not a design parameter
+bound = 4 * initial_items + 1          # items = instructions + labels, counted once at entry
+for (round = 1; ; ++round):
+    assert(round <= bound)             # skipped when stopped early by bisect_limit
+    changed  = A()
+    changed |= B()
+    changed |= C()
+    changed |= D()
+    if (!changed) break
 ```
 
-Termination: every rewrite either deletes an instruction/label or replaces an operation with a copy or literal, so a finite potential decreases. Hitting the cap is a bug.
+**Why a fixed cap is wrong.** Pass A clears its table at every label, and a label stays until Pass B deletes it at the end of a round. A chain of N dependent ifs (`if (x == 0) { x = 1; } if (x == 1) { x = 2; } ...`) therefore peels one `if` per round and needs about N rounds. A cap of 16 either aborts on valid input (with the assert) or leaves literal-condition branches behind (without it), violating postcondition 4 and idempotence.
+
+**Termination and bound.** Define three counts over the program:
+
+- `I` = number of items (instructions + labels).
+- `B` = number of binary instructions + conditional jumps.
+- `N` = number of non-literal operand occurrences.
+
+Let `Φ = I + B + N`. Every rewrite in Passes A to D leaves each of `I`, `B`, `N` unchanged or smaller, and strictly lowers at least one:
+
+| Rewrite | Effect |
+| :--- | :--- |
+| Substitute slot by literal | `N` −1 |
+| Fold binary with literal operands | `B` −1 |
+| Algebraic identity (`add x 0`, `mul x 0`, `eq x x`, ...) | `B` −1; `N` unchanged or smaller |
+| Conditional jump to `goto`, or deleted | `B` −1 (and `I` −1 if deleted) |
+| Self-copy deletion, Pass B/C deletions | `I` −1 (`N`, `B` may also drop) |
+| Copy fusion | `I` −1, `N` −1 |
+
+Hence `Φ` strictly decreases with every rewrite. An initial item contributes at most 4 (one binary instruction: 1 + 1 + 2 operands), so `Φ ≤ 4 * initial_items` at entry, at most that many rounds change anything, and one more round finds no change. This justifies `bound`. In practice the bound is loose; it exists so the assert has a proof behind it, not as a performance target.
+
+Cost: worst case on a sequential `if` chain is O(N²) rather than O(N). Accepted: correctness first, compiler speed second.
 
 ## 7. Worked Example
 
@@ -180,9 +228,9 @@ print x.1
 ```
 
 Round 1, Pass A: `t0 = 6`, `t1 = 7`, `x.1 = 7`, `t2 = 1`, `t3 = 1`, `flag.2 = 1`; `ifFalse 1 goto L0` is deleted; `print x.3` becomes `print 10`. The table is cleared at `L0`, `L1`, `L2`, `L4`, so the loop is untouched.
-Round 1, Pass B: `L0` is now unreferenced and is deleted; `print 0` is then unreachable after `goto L1` and is deleted; `goto L1` precedes `L1:` and is deleted; `L1` is unreferenced and is deleted.
+Round 1, Pass B (sub-step order 3 → 1 → 2 → 3): `L0` is now unreferenced and is deleted; `print 0` is then unreachable after `goto L1` and is deleted; `goto L1` precedes `L1:` and is deleted; `L1` is then unreferenced and is deleted. `L2`, `L3`, `L4` stay because jumps still reference them, including the trailing `L3:`.
 Round 1, Pass C: `t0..t3`, `flag.2`, `x.3` have no reads and are deleted. `x.1 = 7` stays because the loop reads `x.1`.
-Round 1, Pass D: `t5 = add x.1 1; x.1 = t5` and `t7 = add i.4 1; i.4 = t7` are fused.
+Round 1, Pass D (copy fusion): `t5 = add x.1 1; x.1 = t5` and `t7 = add i.4 1; i.4 = t7` are fused.
 
 ## 8. Verification
 
@@ -201,11 +249,16 @@ Extend the S4 comparison to: g++, interp(O0), interp(O1), QEMU(O0), QEMU(O1).
 - **Validator after every pass** (debug builds): print the TAC, re-read it with the reader, require equality. Reuses the F3 round-trip.
 - **Golden tests** per rule in Section 6: small `.tac` input, expected `.tac` output, run in-process (reader → optimizer → printer). These need no QEMU and may use TAC that lowering never emits (several definitions of one temp, hand-written shapes).
 - **Idempotence:** optimizing the output again changes nothing.
+- **Sequential `if` chains** of length 20 and 200 (`if (x == 0) { x = 1; } if (x == 1) { x = 2; } ...`): they must reach fixpoint without tripping the round bound of Section 6.5. If the bound is wrong, this test catches it.
+- **Self-copy:** `x.1 = add x.1 0` inside a loop reduces to nothing and lets Pass C delete otherwise dead definitions of `x.1`.
+- **Place identity:** a program using both `a.0` and `a0.0` is optimized without merging them.
 - **Static and dynamic instruction counts** must not increase.
 
 ### 8.3 Bisection
 
-`--opt-bisect-limit=N` stops after the N-th applied rewrite (one counter shared by all passes), so a failing program can be binary-searched to the single rewrite that breaks it. Adding the flag changes the CLI shape and needs bmngxn's agreement.
+`opt::OptimizeOptions::bisect_limit = N` stops after the N-th applied rewrite (one counter shared by all passes), so a failing program can be binary-searched to the single rewrite that breaks it. When it stops the run early, the round-bound assert of Section 6.5 is skipped. The same struct carries per-pass enable toggles for the Section 10 ablation.
+
+No CLI flag exposes these, so the CLI shared with the back half stays `-O0` / `-O1` only. A small driver under `tests/` calls the API with a limit. Avoid environment variables: they are hidden global state.
 
 ## 9. Shapes the Back Half Must Handle
 
@@ -222,14 +275,17 @@ These can reach codegen only at `-O1`. Each should exist as a hand-written `.tac
 | Wrapped `mul` result literal | `mul 65536 65536` folds to `0` |
 | Unconditional `goto` followed directly by a label other than its target | cleanup |
 
+**Fixtures required before trusting `-O1` under QEMU.** Reading the codegen is not a substitute for running it. Standalone `-x` fixtures must exist for: adjacent labels (`L0:` then `L1:`), `goto` directly before a different label, and an `INT_MIN` copy followed by `print`. Add the remaining shapes in the table as they are found missing.
+
 Because of postcondition 4, literal-condition branches (`ifFalse 1 goto L`) and all-literal binary instructions do **not** appear in optimizer output. Those remain valid TAC and should still be tested, but as hardening of the back half rather than as an optimizer requirement.
 
 ## 10. Evaluation Plan
 
 Report, per configuration O0, O1, and O1 minus each single pass:
 
-- Static instruction count.
-- Dynamic instruction count from the interpreter.
+- Static instruction count, **excluding labels** (labels have zero RV32IM runtime cost).
+- Dynamic instruction count from the interpreter, also excluding labels. `InterpretTac`'s `steps_executed` counts `LabelInst` dispatches, so subtract label dispatches (or count them separately) before reporting; otherwise deleting an unreferenced label looks like a speedup it is not.
+- Labels removed, reported as its own line.
 
 Do not report QEMU wall-clock time: startup dominates and the number is noise. Benefits of the same transformation measured here and in any back-half peephole or register-allocation work must be separated by ablation, otherwise credit cannot be assigned.
 
@@ -243,6 +299,10 @@ Do not report QEMU wall-clock time: startup dominates and the number is noise. B
 | Shared `eval` with the interpreter | Independent implementation | One implementation to maintain; bug invisible to the interp(O0)/interp(O1) comparison, caught only by QEMU |
 | Optimization after the gate | Optimize then validate | The gate stays meaningful; costs one extra interpreter run |
 | Side tables, no `tac.h` change | Annotate `Instruction` | `tac.h` blast radius stays zero; slightly clunkier analysis code |
+| Round bound proportional to program size, with proof | Fixed cap (16) | Worst case O(N²) on sequential `if` chains; the assert is justified and valid input never aborts |
+| Gate in the harness, precondition of `optimize()` | Gate inside the compiler driver | Compiler does not execute user programs; at `-O1` it cannot itself catch a lowering bug that reads an unwritten slot |
+| Copy fusion on any Place | Temps only | Simpler and fuses single-use user variables; the user name disappears from `--dump-tac -O1` |
+| Reject `-O` on `.tac` / `--dump-ast` / `--dump-token` and duplicate `-O` | Ignore or last-flag-wins | Stricter CLI; no silently ignored flag |
 
 ## 12. Tier-2 Roadmap (not committed)
 

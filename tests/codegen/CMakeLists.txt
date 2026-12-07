@@ -25,7 +25,8 @@ if(Python3_Interpreter_FOUND AND INT3402E_LLVM_MC AND INT3402E_LD_LLD AND INT340
                 "$<TARGET_FILE:int3402e>" ${ARGN})
         set_tests_properties("RiscvQemu.${name}" PROPERTIES LABELS qemu TIMEOUT 40
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:${assembler_dir};PATH=path_list_prepend:${linker_dir};PATH=path_list_prepend:${qemu_dir}")
+                "PATH=path_list_prepend:${assembler_dir};PATH=path_list_prepend:${linker_dir};
+                 PATH=path_list_prepend:${qemu_dir}")
     endfunction()
 
     file(GLOB fixtures CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tac/*.tac")
@@ -39,6 +40,7 @@ if(Python3_Interpreter_FOUND AND INT3402E_LLVM_MC AND INT3402E_LD_LLD AND INT340
     foreach(fixture IN LISTS source_fixtures)
         get_filename_component(name "${fixture}" NAME_WE)
         add_qemu_test("source_${name}" "${fixture}")
+        add_qemu_test("source_${name}_O1" "${fixture}" --opt O1)
     endforeach()
 else()
     message(STATUS "RV32IM execution tests require Python 3, llvm-mc, ld.lld, and qemu-riscv32")

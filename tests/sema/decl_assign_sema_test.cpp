@@ -172,7 +172,7 @@ TEST(DeclAssignSemaTest, SelfReferencingInitializerFailsInInitAndSucceedsAfter) 
         EXPECT_EQ(result.diagnostics[0].loc.col, 13);
         EXPECT_EQ(result.diagnostics[0].message, "variable 'x' used in its own initializer");
 
-        const auto& block      = dynamic_cast<const ast::CompoundStmt&>(*result.unit->statements[1]);
+        const auto& block = dynamic_cast<const ast::CompoundStmt&>(*result.unit->statements[1]);
         const auto& inner_decl = AsVarDecl(*block.body[0]);
         const auto& add        = dynamic_cast<const ast::BinaryExpr&>(*inner_decl.init);
         EXPECT_EQ(dynamic_cast<const ast::DeclRefExpr&>(*add.lhs).resolved_decl, nullptr);

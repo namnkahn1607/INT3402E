@@ -1,4 +1,4 @@
-int x = 1 + 2 * 3;
+int  x    = 1 + 2 * 3;
 bool flag = x >= 7 == true;
 if (flag) {
     int x = 10;

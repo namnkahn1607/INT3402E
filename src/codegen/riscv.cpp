@@ -130,7 +130,8 @@ private:
                 std::visit(
                     [&](const auto& value) {
                         if constexpr (!std::is_same_v<std::decay_t<decltype(value)>, ir::Int>) {
-                            accesses_[ir::Place{value}].push_back({index, false});
+                            accesses_[ir::Place{value}].push_back(
+                                {.instruction = index, .write = false});
                         }
                     },
                     operand);
@@ -158,14 +159,14 @@ private:
         FlushRegisters();
     }
 
-    std::optional<std::size_t> FindRegister(const ir::Place& place) const {
+    [[nodiscard]] std::optional<std::size_t> FindRegister(const ir::Place& place) const {
         for (std::size_t index = 0; index < registers_.size(); ++index) {
             if (registers_[index] && registers_[index]->place == place) return index;
         }
         return std::nullopt;
     }
 
-    std::size_t NextRead(const ir::Place& place) const {
+    [[nodiscard]] std::size_t NextRead(const ir::Place& place) const {
         const auto& accesses = accesses_.at(place);
         const auto  next =
             std::ranges::lower_bound(accesses, instruction_, {}, &Access::instruction);
@@ -193,7 +194,7 @@ private:
         }
         assert(victim && "at most two operands can pin registers");
         WriteBack(*victim);
-        registers_[*victim] = RegisterValue{place};
+        registers_[*victim] = RegisterValue{.place = place};
         return *victim;
     }
 

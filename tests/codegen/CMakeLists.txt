@@ -19,14 +19,16 @@ if(Python3_Interpreter_FOUND AND INT3402E_LLVM_MC AND INT3402E_LD_LLD AND INT340
     get_filename_component(assembler_dir "${INT3402E_LLVM_MC}" DIRECTORY)
     get_filename_component(linker_dir "${INT3402E_LD_LLD}" DIRECTORY)
     get_filename_component(qemu_dir "${INT3402E_QEMU_RISCV32}" DIRECTORY)
+    set(qemu_environment
+        "PATH=path_list_prepend:${assembler_dir}"
+        "PATH=path_list_prepend:${linker_dir}"
+        "PATH=path_list_prepend:${qemu_dir}")
     function(add_qemu_test name)
         add_test(NAME "RiscvQemu.${name}"
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run_qemu.py"
                 "$<TARGET_FILE:int3402e>" ${ARGN})
         set_tests_properties("RiscvQemu.${name}" PROPERTIES LABELS qemu TIMEOUT 40
-            ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:${assembler_dir};PATH=path_list_prepend:${linker_dir};
-                 PATH=path_list_prepend:${qemu_dir}")
+            ENVIRONMENT_MODIFICATION "${qemu_environment}")
     endfunction()
 
     file(GLOB fixtures CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tac/*.tac")

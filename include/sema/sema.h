@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,11 +15,20 @@
 
 namespace sema {
 
+struct Symbol {
+    std::size_t      id;
+    std::string      name;
+    std::string_view type;
+    std::size_t      scope;
+    int              line;
+};
+
 class SemanticAnalyzer {
 public:
     explicit SemanticAnalyzer(common::DiagnosisEngine& diag);
 
     void Analyze(ast::TranslationUnit& unit);
+    [[nodiscard]] std::span<const Symbol> Symbols() const noexcept { return symbols_; }
 
     // Returns `std::nullopt` when `expr` or a subexpression fails type checking
     // (error poisoning) so callers can suppress cascading diagnostics.
@@ -45,6 +56,7 @@ private:
 
     common::DiagnosisEngine& diag_;
     ScopeStack               scopes_;
+    std::vector<Symbol>      symbols_;
 };
 
 }  // namespace sema

@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <iterator>
 #include <optional>
@@ -9,6 +10,7 @@
 #include "ast/translation_unit.h"
 #include "codegen/execute.h"
 #include "codegen/riscv.h"
+#include "common/compilation_outputs.h"
 #include "common/diagnostic.h"
 #include "common/source.h"
 #include "ir/lowering.h"
@@ -40,6 +42,7 @@ std::optional<OptLevel> ParseOptLevel(std::string_view arg) {
 
 std::optional<Mode> ParseMode(std::string_view arg) {
     if (arg == "-x" || arg == "-execute" || arg == "--execute") return Mode::Execute;
+    if (arg == "-S") return Mode::EmitAssembly;
     if (arg == "--dump-token") return Mode::DumpTokens;
     if (arg == "--dump-ast") return Mode::DumpAst;
     if (arg == "--dump-tac") return Mode::DumpTac;
@@ -47,7 +50,7 @@ std::optional<Mode> ParseMode(std::string_view arg) {
 }
 
 int Usage() {
-    std::cerr << "Usage: int3402e [-O0|-O1] [--dump-token|--dump-ast|--dump-tac] [--] "
+    std::cerr << "Usage: int3402e [-O0|-O1] [-S|--dump-token|--dump-ast|--dump-tac] [--] "
                  "[source-file|file.tac]\n"
                  "       int3402e [-O0|-O1] (-x|-execute|--execute) [--] source-file|file.tac\n";
     return 1;
@@ -96,6 +99,12 @@ int main(int argc, char* argv[]) {
     if (!(startpoint < endpoint)) return Usage();
     if (opt_level.has_value() && !(startpoint <= 3 && endpoint >= 4)) return Usage();
 
+    std::optional<driver::CompilationOutputs> outputs;
+    if (!mode && source_file != nullptr &&
+        std::filesystem::path{source_file}.extension() == ".cpp") {
+        outputs.emplace(source_file);
+    }
+
     common::DiagnosisEngine diag;
 
     std::string source;
@@ -103,6 +112,10 @@ int main(int argc, char* argv[]) {
         auto loaded = common::LoadSource(source_file, diag);
         if (!loaded) {
             ReportDiagnostics(diag);
+            if (outputs) {
+                outputs->Collect("OTH", diag);
+                return outputs->Finish();
+            }
             return 1;
         }
         source = std::move(loaded->text);
@@ -131,6 +144,7 @@ int main(int argc, char* argv[]) {
 
     lexer::Lexer lex{diag};
     const auto   tokens = lex.Tokenize(source);
+    if (outputs) outputs->Collect("LEX", diag);
 
     if (selected_mode == Mode::DumpTokens) {
         ReportDiagnostics(diag);
@@ -144,23 +158,26 @@ int main(int argc, char* argv[]) {
 
     parser::Parser parser{source, tokens, diag};
     auto           result = parser.ParseTranslationUnit();
+    if (outputs) outputs->Collect("SYN", diag);
     // Parser recovery drops malformed statements; halt before sema to avoid
     // phantom undeclared-identifier cascades.
     if (diag.HasErrors() || selected_mode == Mode::DumpAst) {
         ReportDiagnostics(diag);
-        if (diag.HasErrors()) return 1;
+        if (diag.HasErrors()) return outputs ? outputs->Finish() : 1;
         ast::DumpAst(*result, std::cout);
         return 0;
     }
 
     sema::SemanticAnalyzer analyzer{diag};
     analyzer.Analyze(*result);
+    if (outputs) outputs->Collect("SEM", diag);
     ReportDiagnostics(diag);
     // Lowering assumes populated AST annotations as preconditions.
-    if (diag.HasErrors()) return 1;
+    if (diag.HasErrors()) return outputs ? outputs->Finish(analyzer.Symbols()) : 1;
 
     auto program = ir::Lower(*result);
     if (opt_level == OptLevel::O1) opt::Optimize(program);
+    if (outputs) return outputs->Finish(analyzer.Symbols(), &program);
     if (selected_mode == Mode::Execute) return codegen::ExecuteRiscv(program, std::cerr);
     if (selected_mode == Mode::DumpTac) {
         ir::PrintTac(program, std::cout);

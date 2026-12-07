@@ -9,10 +9,13 @@ find_program(INT3402E_LD_LLD NAMES ld.lld)
 find_program(INT3402E_QEMU_RISCV32 NAMES qemu-riscv32 qemu-riscv32-static)
 
 if(Python3_Interpreter_FOUND)
+    add_test(NAME CompileOutputsCli
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/compile_outputs_cli_test.py"
+            "$<TARGET_FILE:int3402e>")
     add_test(NAME ExecuteCli
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/execute_cli_test.py"
             "$<TARGET_FILE:int3402e>")
-    set_tests_properties(ExecuteCli PROPERTIES TIMEOUT 15)
+    set_tests_properties(CompileOutputsCli ExecuteCli PROPERTIES TIMEOUT 15)
 endif()
 
 if(Python3_Interpreter_FOUND AND INT3402E_LLVM_MC AND INT3402E_LD_LLD AND INT3402E_QEMU_RISCV32)
@@ -38,7 +41,7 @@ if(Python3_Interpreter_FOUND AND INT3402E_LLVM_MC AND INT3402E_LD_LLD AND INT340
     endforeach()
     add_qemu_test(far_branch)
 
-    file(GLOB source_fixtures CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../corpus/*.cpp")
+    file(GLOB_RECURSE source_fixtures CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../corpus/*.cpp")
     foreach(fixture IN LISTS source_fixtures)
         get_filename_component(name "${fixture}" NAME_WE)
         add_qemu_test("source_${name}" "${fixture}")

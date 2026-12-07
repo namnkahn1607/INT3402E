@@ -1,3 +1,4 @@
+
 # Compiler CLI Specification
 
 ## 1. Purpose and Pipeline Model
@@ -21,7 +22,7 @@ source ──► lexer ──[tokens]──► parser ──[ast]──► sema 
 | `2` | Before `sema` (after `parser`) | Pure syntax AST |
 | `3` | Before `opt` (after `lowering`) | Unoptimized TAC (`O0`) |
 | `4` | Before `codegen` (after `opt`) | Final TAC (`O0` if `opt` skipped, `O1` if `opt` enabled) |
-| `5` | After `codegen` | RV32IM assembly fragment (`AssemblyFormat::Fragment`) |
+| `5` | After `codegen` | RV32IM assembly (`Standalone` for file output, `Fragment` for stdout) |
 | `6` | After `QEMU` | Standalone RV32IM execution via `llvm-mc`, `ld.lld`, `qemu-riscv32`/`qemu-riscv32-static` |
 
 *(Boundary between `sema` and `lowering` is internal: no CLI flag starts or stops there.)*
@@ -60,7 +61,8 @@ All CLI flags belong to one of two orthogonal groups. Flags from different group
 | `--dump-token` | `1` (before `parser`) | Prints lexed token stream (`token = <id>, lexeme = "<text>"`) to stdout. |
 | `--dump-ast` | `2` (before `sema`) | Prints pure syntax AST (`ast::DumpAst`) to stdout. Does not run `sema`, allowing AST inspection on semantically invalid code. |
 | `--dump-tac` | `4` (before `codegen`) | Prints textual TAC (`ir::PrintTac`, after `opt` if `-O1` is active) to stdout. Replaces `--dump-ir`. |
-| *(omitted)* | `5` (after `codegen`) | Default endpoint. Prints RV32IM assembly fragment (`AssemblyFormat::Fragment`: `.text` and `.bss`, omitting `_start`, exit `ecall`, and `__print_int`) to stdout. |
+| `-S` | `5` (after `codegen`) | Prints an RV32IM assembly fragment to stdout. The fragment includes program code and storage slots and omits the entry point, exit sequence and runtime definitions. |
+| *(omitted)* | `5` (after `codegen`) | Compiles a `.cpp` path to files beside the source. For stdin, `.tac` and other source paths, prints the assembly fragment to stdout. |
 | `-x`, `-execute`, `--execute` | `6` (after `QEMU`) | Emits `AssemblyFormat::Standalone`, assembles/links into a temporary directory, runs under QEMU, forwards guest stdout, and exits with the guest status. |
 
 No other CLI flags exist. Internal optimizer controls (`bisect_limit`, per-pass ablation toggles) live in `opt::OptimizeOptions` rather than CLI flags.
@@ -71,7 +73,7 @@ No other CLI flags exist. Internal optimizer controls (`bisect_limit`, per-pass 
 
 An invocation is valid if and only if it satisfies all three rules:
 
-1. **Rule 1 (Group exclusivity):** At most one flag from Group 1 (`-O0`, `-O1`) and at most one flag from Group 2 (`--dump-token`, `--dump-ast`, `--dump-tac`, `-x`/`-execute`/`--execute`) may appear. Duplicate flags in the same group (e.g., `-O0 -O1`, `-O1 -O1`, `--dump-token --dump-ast`, `--dump-tac -x`, `-x --execute`) fail with `Usage()` (exit `1`).
+1. **Rule 1 (Group exclusivity):** At most one flag from Group 1 (`-O0`, `-O1`) and at most one flag from Group 2 (`-S`, `--dump-token`, `--dump-ast`, `--dump-tac`, `-x`/`-execute`/`--execute`) may appear. Duplicate flags in the same group (e.g., `-O0 -O1`, `-O1 -O1`, `--dump-token --dump-ast`, `--dump-tac -x`, `-x --execute`) fail with `Usage()` (exit `1`).
 2. **Rule 2 (Single input):** At most one positional input file is given, and `-x`/`-execute`/`--execute` has an explicit file path (no stdin).
 3. **Rule 3 (Pipeline reachability):**
    - **Forward non-empty slice:** `startpoint < endpoint`. At least one pass must execute (rejects `file.tac --dump-token`, `file.tac --dump-ast`, and `file.tac --dump-tac`).
@@ -88,7 +90,7 @@ An invocation is valid if and only if it satisfies all three rules:
 | `--dump-token` | Valid (`-O*` rejected by Rule 3) | Rejected by Rule 3 (`4 < 1` false) |
 | `--dump-ast` | Valid (`-O*` rejected by Rule 3) | Rejected by Rule 3 (`4 < 2` false) |
 | `--dump-tac` | Valid with omitted, `-O0`, or `-O1` | Rejected by Rule 3 (`4 < 4` false) |
-| *(default: asm fragment)* | Valid with omitted, `-O0`, or `-O1` | Valid (`-O*` rejected by Rule 3; no stdin `.tac`) |
+| *(default)* / `-S` | Valid with omitted, `-O0`, or `-O1` | Valid (`-O*` rejected by Rule 3; no stdin `.tac`) |
 | `-x` / `-execute` / `--execute` | Valid with file path + omitted, `-O0`, or `-O1` | Valid with omitted (`-O*` rejected by Rule 3) |
 
 ### Examples
@@ -96,8 +98,9 @@ An invocation is valid if and only if it satisfies all three rules:
 Valid invocations:
 
 ```sh
-int3402e foo.cpp                     # source -> RV32IM asm fragment (O0)
-int3402e -O1 foo.cpp                 # source -> opt(O1) -> RV32IM asm fragment
+int3402e foo.cpp                     # source -> foo.tac, foo.s, foo.log (O0)
+int3402e -O1 foo.cpp                 # source -> opt(O1) -> foo.tac, foo.s, foo.log
+int3402e -S -O1 foo.cpp              # source -> opt(O1) -> RV32IM asm fragment on stdout
 int3402e --dump-tac -O1 foo.cpp      # source -> opt(O1) -> TAC on stdout
 int3402e -O1 -x foo.cpp              # source -> opt(O1) -> QEMU execution
 int3402e --dump-ast < foo.cpp        # stdin -> syntax AST on stdout
@@ -127,10 +130,10 @@ int3402e -x -O1 foo.tac              # Rule 3: opt (3..4) outside slice (4..6)
 
 - **Usage string (stderr, exit `1`):**
   ```text
-  Usage: int3402e [-O0|-O1] [--dump-token|--dump-ast|--dump-tac] [--] [source-file|file.tac]
+  Usage: int3402e [-O0|-O1] [-S|--dump-token|--dump-ast|--dump-tac] [--] [source-file|file.tac]
          int3402e [-O0|-O1] (-x|-execute|--execute) [--] source-file|file.tac
   ```
-- **Stream separation:** Stdout receives only the requested pipeline output (tokens, AST, TAC, RV32IM assembly fragment, or guest stdout under `-x`). Usage text and all compiler/toolchain diagnostics go to stderr.
+- **Stream separation:** Stdout receives only the requested pipeline output (tokens, AST, TAC, RV32IM assembly fragment, or guest stdout under `-x`). File compilation leaves stdout empty. Usage text and all compiler/toolchain diagnostics go to stderr.
 - **Stage halting:** Only `main()` decides whether to halt compilation. Parser errors halt before `sema` (avoiding undeclared-identifier cascades); `sema` errors halt before `lowering`.
 - **Exit codes:**
   - `0` on success for all non-`-x` endpoints.
@@ -139,7 +142,41 @@ int3402e -x -O1 foo.tac              # Rule 3: opt (3..4) outside slice (4..6)
 
 ---
 
-## 7. Key Design Trade-offs and Alignment Status
+## 7. Default Compilation Files
+
+For a `.cpp` input with no endpoint flag, the driver replaces the source
+extension to derive these paths in the source directory.
+
+| Extension | Contents |
+| :--- | :--- |
+| `.tac` | Final TAC, after TAC optimization if `-O1` is active |
+| `.s` | Standalone RV32IM assembly |
+| `.log` | UTF-8 JSON report, attempted on every file compilation |
+
+The compiler replaces each output after it has been written successfully.
+A failing compilation leaves any existing artifacts for stages that it did
+not complete in place. Use the exit status and log to check the current attempt.
+Assembly, linking and QEMU execution happen under `-x` with temporary files.
+
+The log has five fields.
+
+- `source` is the source filename, including its extension.
+- `status` is `success` or `failed`.
+- `errors` contains objects with `code`, `line` and `message`. The driver uses
+  `LEX` for lexer errors, `SYN` for parse errors, `SEM` for semantic errors,
+  `TAC` for TAC output errors, `CDG` for RISC-V output errors and `OTH` for
+  source I/O errors. A missing source location is represented by `null`.
+- `symbols` contains objects with `id`, `name`, `type`, `scope` and `line`.
+  IDs match the names used in TAC, such as `x.1`. The file scope is `S0`.
+  Declarations collected during a failed Sema pass are included.
+- `tac` contains quadruples `[op, arg1, arg2, result]` such as
+  `["ASSIGN", 2, null, "x.1"]`. Branch targets and label definitions use the
+  `result` position.
+
+An unavailable symbol table or TAC is `null`. An available empty collection
+is `[]`.
+
+## 8. Key Design Trade-offs
 
 | Choice | Alternative | Trade-off |
 | :--- | :--- | :--- |
@@ -148,5 +185,3 @@ int3402e -x -O1 foo.tac              # Rule 3: opt (3..4) outside slice (4..6)
 | Reject explicit `-O0` outside `[startpoint, endpoint]` | Silently ignore `-O0` when `opt` does not run | Uniform Rule 3 enforcement; avoids silently ignoring flags, at the cost of rejecting `--dump-ast -O0`. |
 | `-x` as a Group 2 endpoint | Separate QEMU toggle flag | Collapses CLI flags to two orthogonal groups and reflects that `-x` alters `codegen` output (`Standalone` vs. `Fragment`). |
 | Rename `--dump-ir` to `--dump-tac` | Keep `--dump-ir` | Distinguishes TAC from token/AST IRs; breaks existing callers/tests until updated. |
-
-**Alignment status (scheduled for Patch 8):** As of this document's creation, `src/main.cpp`, `tests/ir/dump_ir_cli_test.py`, `tests/codegen/execute_cli_test.py`, `README.md`, and Section 2 of `docs/optimization.md` still reflect the pre-`-O0`/`-O1`, `--dump-ir`, `.tac`-under-`-x`-only behavior and will be aligned with this specification in Patch 8.

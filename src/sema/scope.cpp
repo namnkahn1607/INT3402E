@@ -6,12 +6,18 @@
 namespace sema {
 
 void ScopeStack::PushScope(bool is_control_body) {
-    scopes_.push_back(Scope{.bindings = {}, .is_control_body = is_control_body});
+    scopes_.push_back(
+        Scope{.bindings = {}, .id = next_scope_id_++, .is_control_body = is_control_body});
 }
 
 void ScopeStack::PopScope() {
     assert(!scopes_.empty() && "cannot pop from an empty scope stack");
     scopes_.pop_back();
+}
+
+std::size_t ScopeStack::CurrentId() const {
+    assert(!scopes_.empty() && "cannot get the ID of an empty scope stack");
+    return scopes_.back().id;
 }
 
 const ast::VarDecl* ScopeStack::Declare(const ast::VarDecl& decl, bool initializing) {

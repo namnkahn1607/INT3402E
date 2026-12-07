@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@ class ScopeStack {
 public:
     void PushScope(bool is_control_body = false);
     void PopScope();
+    [[nodiscard]] std::size_t CurrentId() const;
 
     // Returns the conflicting declaration on redeclaration without overwriting
     // the existing binding; returns `nullptr` on success.
@@ -31,10 +33,12 @@ public:
 private:
     struct Scope {
         std::unordered_map<std::string, SymbolEntry> bindings;
+        std::size_t                                  id;
         bool                                         is_control_body = false;
     };
 
     std::vector<Scope> scopes_;
+    std::size_t        next_scope_id_ = 0;
 };
 
 class ScopeGuard {

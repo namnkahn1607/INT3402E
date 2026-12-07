@@ -232,7 +232,7 @@ print(ifTrue);
 
 TEST(TacPrinterTest, RoundTripsAllCorpusFixtures) {
     std::vector<std::filesystem::path> fixtures;
-    for (const auto& entry : std::filesystem::directory_iterator(INT3402E_CORPUS_DIR)) {
+    for (const auto& entry : std::filesystem::recursive_directory_iterator{INT3402E_CORPUS_DIR}) {
         if (entry.is_regular_file() && entry.path().extension() == ".cpp") {
             fixtures.push_back(entry.path());
         }

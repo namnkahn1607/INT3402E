@@ -8,6 +8,7 @@ endif()
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include(CTest)
+include(GNUInstallDirs)
 option(INT3402E_WARNINGS_AS_ERRORS "Treat project warnings as errors" OFF)
 
 set(PUBLIC_HEADER_ROOT "${PROJECT_SOURCE_DIR}/include")

@@ -2,20 +2,16 @@
 
 ## Quick start
 
-Development environments: Arch Linux and Ubuntu 24.04. The automated CI
+**Development environments:** Arch Linux and Ubuntu 24.04. The automated CI
 baseline is Ubuntu 24.04, GCC and Clang, Debug and Release.
 
-Requirements: CMake >= 3.28, Ninja, a C++20 compiler, Flex >= 2.6, and Git.
-
-On Arch Linux (updates the system as well as installing build tools):
+**Requirements:** CMake >= 3.28, Ninja, a C++20 compiler, Flex >= 2.6, and Git.
 
 ```sh
+# On Arch Linux
 sudo pacman -Syu --needed base-devel clang cmake ninja flex git
-```
 
-On Ubuntu 24.04:
-
-```sh
+# On Ubuntu
 sudo apt-get update
 sudo apt-get install -y build-essential clang cmake ninja-build flex git
 ```
@@ -29,18 +25,21 @@ From the repository root:
 cmake --preset debug
 cmake --build --preset debug --parallel
 ctest --preset debug
+cmake --install build/debug --prefix ~/.local
 ```
 
-Pass a MiniC++ source file or a `.tac` file to print RV32IM assembly to stdout.
+Ensure `~/.local/bin` is on your `PATH` (or invoke `./build/debug/bin/int3402e` directly without installing, e.g. during active development; `release` works identically with `build/release`).
+
+Pass a C/C++ subset source file or a `.tac` file to print RV32IM assembly to stdout.
 The assembly fragment includes the program's code and storage slots. It omits
 the Linux entry point, exit sequence and print runtime definition.
 
 ```sh
-./build/debug/src/int3402e tests/corpus/documented.cpp
-./build/debug/src/int3402e -O1 tests/corpus/documented.cpp > /tmp/documented.s
-./build/debug/src/int3402e tests/codegen/tac/documented.tac
-./build/debug/src/int3402e -x tests/corpus/documented.cpp
-./build/debug/src/int3402e -O1 -x tests/corpus/documented.cpp
+int3402e tests/corpus/documented.cpp
+int3402e -O1 tests/corpus/documented.cpp > /tmp/documented.s
+int3402e tests/codegen/tac/documented.tac
+int3402e -x tests/corpus/documented.cpp
+int3402e -O1 -x tests/corpus/documented.cpp
 ```
 
 `-O1` enables TAC optimization. Omitting the flag uses `-O0`. An explicit
@@ -55,26 +54,26 @@ or `.tac` path and uses `llvm-mc`, `ld.lld` and `qemu-riscv32` (or
 containing `10` and exits with status `0`.
 
 ```sh
-./build/debug/src/int3402e -execute tests/codegen/tac/documented.tac
+int3402e -execute tests/codegen/tac/documented.tac
 ```
 
 The inspection modes print the token stream, syntax AST or textual TAC
-respectively. Assembly and inspection modes read MiniC++ from stdin if the path
-is omitted. Diagnostics go to stderr. Use at most one output mode and one
-optimization flag per invocation. Put `--` before a filename that begins with
-a dash. See [docs/CLI.md](docs/CLI.md) for the full CLI specification.
+respectively. Assembly and inspection modes read source in C++ from stdin if
+the path is omitted. Diagnostics go to stderr. Use at most one output mode and
+one optimization flag per invocation. Put `--` before a filename that begins
+with a dash. See [CLI.md](docs/CLI.md) for the full CLI specification.
 
 ```sh
-./build/debug/src/int3402e --dump-token tests/corpus/documented.cpp
-./build/debug/src/int3402e --dump-ast tests/corpus/documented.cpp
-./build/debug/src/int3402e --dump-tac tests/corpus/documented.cpp
-./build/debug/src/int3402e --dump-tac -O1 tests/corpus/documented.cpp
-printf 'print(42);\n' | ./build/debug/src/int3402e
+int3402e --dump-token tests/corpus/documented.cpp
+int3402e --dump-ast tests/corpus/documented.cpp
+int3402e --dump-tac tests/corpus/documented.cpp
+int3402e --dump-tac -O1 tests/corpus/documented.cpp
+printf 'print(42);\n' | int3402e
 ```
 
 ## Current focus
 
-For the supported context-free grammar (CFG), see [docs/CFG.md](docs/CFG.md).
+For the supported context-free grammar (CFG), see [CFG.md](docs/CFG.md).
 
 The parser library accepts declarations and statements directly, without a
 function or outer-block wrapper:
@@ -90,8 +89,6 @@ Function declarations and definitions, including `int main()`, are deferred.
 `main` is an ordinary identifier; `print` remains a keyword and built-in statement.
 Empty source files are valid. The owning `ast::TranslationUnit::statements` list
 preserves source order, with variable declarations wrapped in `DeclStmt`.
-See the [syntax-analysis specification](openspec/specs/syntax-analysis/spec.md)
-for the authoritative grammar and remaining restrictions.
 
 ## Build details
 
@@ -138,16 +135,16 @@ with Python 3 and `g++` available.
 
 ## Layout
 
-Module                 | Pipeline
----------------------- | ----------------------------------------
-[ast](src/ast)         | AST node types
-[lexer](src/lexer)     | Source text -> token stream
-[parser](src/parser)   | Token stream -> AST
-[sema](src/sema)       | Semantic analysis / AST type checking
-[ir](src/ir)           | Intermediate representation
-[opt](src/opt)         | TAC → TAC optimization passes
-[codegen](src/codegen) | IR -> RISC-V assembly
-[common](src/common)   | Shared utility: diagnostic, reporting...
+| Module                 | Pipeline                                 |
+| ---------------------- | ---------------------------------------- |
+| [ast](src/ast)         | AST node types                           |
+| [lexer](src/lexer)     | Source text -> token stream              |
+| [parser](src/parser)   | Token stream -> AST                      |
+| [sema](src/sema)       | Semantic analysis / AST type checking    |
+| [ir](src/ir)           | Intermediate representation              |
+| [opt](src/opt)         | TAC → TAC optimization passes            |
+| [codegen](src/codegen) | IR -> RISC-V assembly                    |
+| [common](src/common)   | Shared utility: diagnostic, reporting... |
 
 ## CI
 

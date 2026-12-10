@@ -16,7 +16,9 @@
 #include "codegen/riscv.h"
 
 namespace codegen {
+
 namespace {
+
 class TemporaryDirectory {
 public:
     explicit TemporaryDirectory(std::error_code& error) {
@@ -72,6 +74,7 @@ int RunTool(std::vector<std::string> args, std::ostream& errors, const char* fal
     if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
     return 1;
 }
+
 }  // namespace
 
 int ExecuteRiscv(const ir::Program& program, std::ostream& errors) {
@@ -105,4 +108,5 @@ int ExecuteRiscv(const ir::Program& program, std::ostream& errors) {
     }
     return RunTool({"qemu-riscv32", executable}, errors, "qemu-riscv32-static");
 }
+
 }  // namespace codegen

@@ -17,7 +17,9 @@
 #include <vector>
 
 namespace codegen {
+
 namespace {
+
 constexpr std::string_view kPrintRoutine = R"(
     .type __print_int, @function
 __print_int:
@@ -321,9 +323,11 @@ private:
     std::map<ir::Place, std::vector<Access>>                    accesses_;
     std::size_t                                                 instruction_ = 0;
 };
+
 }  // namespace
 
 void GenerateRiscv(const ir::Program& program, std::ostream& out, AssemblyFormat format) {
     Emitter{out}.Generate(program, format);
 }
+
 }  // namespace codegen

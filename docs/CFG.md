@@ -1,7 +1,7 @@
 
-## C++ Subset Context-Free Grammar (CFG)
+## C/C++ Subset Context-Free Grammar (CFG)
 
-This grammar defines the supported syntax of the restricted subset of C++. It serves as the formal specification for the compiler's syntax analysis phase.
+This grammar defines the supported syntax of the restricted subset of C/C++. It serves as the formal specification for the compiler's syntax analysis phase.
 
 ### Supported Features
 

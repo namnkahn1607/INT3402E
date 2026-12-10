@@ -17,7 +17,7 @@ source ──► lexer ──[tokens]──► parser ──[ast]──► sema 
 
 | Boundary | Position | Artifact at Boundary |
 | :--- | :--- | :--- |
-| `0` | Before `lexer` | MiniC++ source text |
+| `0` | Before `lexer` | C/C++ subset source text |
 | `1` | Before `parser` (after `lexer`) | Token stream |
 | `2` | Before `sema` (after `parser`) | Pure syntax AST |
 | `3` | Before `opt` (after `lowering`) | Unoptimized TAC (`O0`) |
@@ -38,8 +38,8 @@ Input classification establishes the pipeline **startpoint**:
 - **`.tac` input (`path.ends_with(".tac")`):** Startpoint is boundary **`4` (before `codegen`)**. The file is parsed via `ir::ReadTac`.
   - `.tac` inputs **never** enter `opt`. This keeps standalone `.tac` fixtures strictly unoptimized and preserves the Section 4 interpreter validity gate of `docs/optimization.md`.
   - Under the default endpoint (`5`), `int3402e file.tac` emits an RV32IM assembly fragment to stdout (fixing the pre-CLI-spec gap where `.tac` was only recognized under `-x`).
-- **Source input (any other path, or omitted path reading stdin):** Startpoint is boundary **`0` (before `lexer`)**. Any non-`.tac` path (`.cpp`, `.c`, extensionless, etc.) or stdin is treated as MiniC++ source.
-- **Stdin restriction:** `-x` / `-execute` / `--execute` requires an explicit file path; invoking it without a path is rejected with `Usage()`. All other endpoints read MiniC++ source from stdin when no path is given.
+- **Source input (any other path, or omitted path reading stdin):** Startpoint is boundary **`0` (before `lexer`)**. Any non-`.tac` path (`.cpp`, `.c`, extensionless, etc.) or stdin is treated as C/C++ subset source.
+- **Stdin restriction:** `-x` / `-execute` / `--execute` requires an explicit file path; invoking it without a path is rejected with `Usage()`. All other endpoints read C/C++ subset source from stdin when no path is given.
 
 ---
 

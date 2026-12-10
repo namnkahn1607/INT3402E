@@ -42,7 +42,7 @@ def run_oracle(gpp, source, directory):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Check one MiniC++ fixture against g++."
+        description="Check one C/C++ subset fixture against g++."
     )
     parser.add_argument("gpp")
     parser.add_argument("fixture", type=Path)

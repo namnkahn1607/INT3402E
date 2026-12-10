@@ -9,7 +9,7 @@ This specification defines the textual Three-Address Code (TAC) intermediate rep
 
 ### Differential Testing Oracle
 
-For any semantically valid MiniC++ source program, the stdout output and process exit code of **`nlnk`'s TAC interpreter** and **`bmngxn`'s compiled RV32IM binary under QEMU** must match byte-for-byte.
+For any semantically valid C/C++ subset source program, the stdout output and process exit code of **`nlnk`'s TAC interpreter** and **`bmngxn`'s compiled RV32IM binary under QEMU** must match byte-for-byte.
 
 ---
 
@@ -199,7 +199,7 @@ Each statement/expression from `docs/CFG.md` lowers straightforwardly:
 
 ## End-to-End Example
 
-### MiniC++ Source
+### Source
 
 ```cpp
 int x = 1 + 2 * 3;
@@ -274,6 +274,6 @@ Expected stdout (both TAC interpreter and QEMU RISC-V):
 | :--- | :--- | :--- |
 | **Both `ifFalse` and `ifTrue`** | Only `ifFalse` (negating condition via `eq c 0` for `do-while`) | `do-while` emits a single `ifTrue` (`bnez` in RISC-V) instead of an extra temporary + comparison + `beqz`; costs ~3 lines in the reader/codegen. |
 | **Prefix `<dst> = <op> a b`** | Infix `<dst> = a + b` | Uniform whitespace-split parsing for all binary ops (`add`, `mul`, `eq`, `gt`, `ge`) with zero precedence or operator-token ambiguity. |
-| **Unconditional `<name>.<id>` renaming** | Rename only on shadow, or keep `decl` scopes | Eliminates all scope tracking in codegen and prevents valid MiniC++ identifiers (`t0`, `L0`, `add`) from colliding with TAC tokens, at a minor cost to IR readability. |
+| **Unconditional `<name>.<id>` renaming** | Rename only on shadow, or keep `decl` scopes | Eliminates all scope tracking in codegen and prevents valid identifiers (`t0`, `L0`, `add`) from colliding with TAC tokens, at a minor cost to IR readability. |
 | **Type-erased `print`** | Typed `print_int` / `print_bool` | Keeps TAC completely untyped (`int32_t` everywhere); `print(bool)` emits `0`/`1`, matching default `std::cout`. |
 | **Flat mutable TAC** | SSA with phi nodes | Much faster for a 2-person team to lower loops (`for`/`do-while`) and lower straight to stack/register RISC-V without phi-elimination; optional local optimization passes can still run later. |

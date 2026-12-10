@@ -51,7 +51,7 @@ def main():
         "fixture",
         type=Path,
         nargs="?",
-        help="MiniC++ or TAC fixture (defaults to a long branch test)",
+        help="C/C++ subset source or TAC fixture (defaults to a long branch test)",
     )
     parser.add_argument(
         "--opt",

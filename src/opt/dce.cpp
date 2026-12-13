@@ -5,6 +5,7 @@
 #include "pass_internal.h"
 
 namespace opt::detail {
+
 namespace {
 
 const ir::Place* GetPureDst(const ir::Instruction& inst) {

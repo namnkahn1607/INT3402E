@@ -12,6 +12,7 @@
 #include <variant>
 
 namespace ir {
+
 namespace {
 
 // Internal compiler error.

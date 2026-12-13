@@ -10,7 +10,9 @@
 #include <vector>
 
 namespace ir {
+
 namespace {
+
 constexpr std::string_view kWhitespace = " \t";
 constexpr std::string_view kDigits     = "0123456789";
 constexpr std::string_view kLetters    = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -36,7 +38,10 @@ bool IsVariableName(std::string_view text) {
 }
 
 void Error(common::DiagnosisEngine& diag, common::Location loc, std::string message) {
-    diag.Record({loc, common::Severity::kError, std::move(message), {}});
+    diag.Record({.loc      = loc,
+                 .severity = common::Severity::kError,
+                 .message  = std::move(message),
+                 .notes    = {}});
 }
 
 std::optional<BinOp> ReadBinOp(std::string_view text) {
@@ -74,13 +79,14 @@ private:
         const auto start = line_.find_first_not_of(kWhitespace, pos_);
         if (start == std::string_view::npos) {
             pos_ = line_.size();
-            return {{}, {line_number_, static_cast<int>(pos_) + 1}};
+            return {.text = {}, .loc = {.line = line_number_, .col = static_cast<int>(pos_) + 1}};
         }
 
         // Keeping each word whole enforces the spacing rules and keeps t0.1 distinct from t0.
         const auto end = line_.find_first_of(kWhitespace, start);
         pos_           = end == std::string_view::npos ? line_.size() : end;
-        return {line_.substr(start, pos_ - start), {line_number_, static_cast<int>(start) + 1}};
+        return {.text = line_.substr(start, pos_ - start),
+                .loc  = {.line = line_number_, .col = static_cast<int>(start) + 1}};
     }
 
     bool Expect(std::string_view expected) {
@@ -105,7 +111,7 @@ private:
         }
         const auto id = ReadId(token.text.substr(1), token.loc);
         if (!id) return std::nullopt;
-        label_ = LocatedLabel{Label{*id}, token};
+        label_ = LocatedLabel{.label = Label{*id}, .token = token};
         return label_->label;
     }
 
@@ -115,7 +121,7 @@ private:
             IsDigits(token.text.substr(dot + 1))) {
             const auto id = ReadId(token.text.substr(dot + 1), token.loc);
             if (!id) return std::nullopt;
-            return Var{std::string{token.text.substr(0, dot)}, *id};
+            return Var{.name = std::string{token.text.substr(0, dot)}, .id = *id};
         }
         if (token.text.starts_with('t') && IsDigits(token.text.substr(1))) {
             const auto id = ReadId(token.text.substr(1), token.loc);
@@ -154,11 +160,12 @@ private:
             if (!lhs) return std::nullopt;
             auto rhs = ReadOperand(Take());
             if (!rhs) return std::nullopt;
-            return BinOpInst{std::move(*dst), *op, std::move(*lhs), std::move(*rhs)};
+            return BinOpInst{
+                .dst = std::move(*dst), .op = *op, .lhs = std::move(*lhs), .rhs = std::move(*rhs)};
         }
         auto src = ReadOperand(rhs_start);
         if (!src) return std::nullopt;
-        return CopyInst{std::move(*dst), std::move(*src)};
+        return CopyInst{.dst = std::move(*dst), .src = std::move(*src)};
     }
 
     std::optional<Instruction> ReadItem(Token first) {
@@ -179,7 +186,7 @@ private:
             if (!value || !Expect("goto")) return std::nullopt;
             const auto label = ReadLabel(Take());
             if (!label) return std::nullopt;
-            return CondGotoInst{cond, std::move(*value), *label};
+            return CondGotoInst{.cond = cond, .value = std::move(*value), .target = *label};
         }
         if (first.text == "print") {
             auto value = ReadOperand(Take());
@@ -195,6 +202,7 @@ private:
     std::size_t                 pos_ = 0;
     std::optional<LocatedLabel> label_;
 };
+
 }  // namespace
 
 std::optional<Program> ReadTac(std::string_view source, common::DiagnosisEngine& diag) {
@@ -221,10 +229,11 @@ std::optional<Program> ReadTac(std::string_view source, common::DiagnosisEngine&
             if (std::holds_alternative<LabelInst>(*instruction)) {
                 const auto [first, inserted] = definitions.try_emplace(label.id, token.loc);
                 if (!inserted) {
-                    diag.Record({token.loc,
-                                 common::Severity::kError,
-                                 "duplicate TAC label '" + std::string{token.text} + "'",
-                                 {{first->second, "first defined here"}}});
+                    diag.Record(
+                        {.loc      = token.loc,
+                         .severity = common::Severity::kError,
+                         .message  = "duplicate TAC label '" + std::string{token.text} + "'",
+                         .notes    = {{.loc = first->second, .message = "first defined here"}}});
                 }
             } else {
                 targets.push_back(*mention);
@@ -241,4 +250,5 @@ std::optional<Program> ReadTac(std::string_view source, common::DiagnosisEngine&
     if (diag.Collected().size() != previous_diagnostics) return std::nullopt;
     return program;
 }
+
 }  // namespace ir

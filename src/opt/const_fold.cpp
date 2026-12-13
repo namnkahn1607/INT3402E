@@ -10,6 +10,7 @@
 #include "pass_internal.h"
 
 namespace opt::detail {
+
 namespace {
 
 using ConstMap = std::unordered_map<ir::Place, std::int32_t, PlaceHash>;
@@ -122,7 +123,7 @@ bool RunConstFold(ir::Program& program, RewriteBudget& budget) {
                         if (folded_const && budget.TryConsume()) {
                             changed             = true;
                             constants[inst.dst] = *folded_const;
-                            out.push_back(
+                            out.emplace_back(
                                 ir::CopyInst{.dst = inst.dst, .src = ir::Int{*folded_const}});
                             return;
                         }
@@ -135,7 +136,7 @@ bool RunConstFold(ir::Program& program, RewriteBudget& budget) {
                                 return;
                             }
                             constants.erase(inst.dst);
-                            out.push_back(ir::CopyInst{.dst = inst.dst, .src = *copy_src});
+                            out.emplace_back(ir::CopyInst{.dst = inst.dst, .src = *copy_src});
                             return;
                         }
                     }
@@ -148,7 +149,7 @@ bool RunConstFold(ir::Program& program, RewriteBudget& budget) {
                         if (const auto lit = AsInt(inst.value); lit && budget.TryConsume()) {
                             changed = true;
                             if (ir::ShouldBranch(inst.cond, *lit)) {
-                                out.push_back(ir::GotoInst{.target = inst.target});
+                                out.emplace_back(ir::GotoInst{.target = inst.target});
                             }
                             return;
                         }

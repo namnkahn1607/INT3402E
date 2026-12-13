@@ -9,6 +9,7 @@
 #include "pass_internal.h"
 
 namespace opt::detail {
+
 namespace {
 
 bool RemoveUnreferencedLabels(ir::Program& program, RewriteBudget& budget) {

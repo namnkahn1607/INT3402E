@@ -17,6 +17,7 @@
 #endif
 
 namespace opt {
+
 namespace detail {
 
 std::optional<ir::Place> AsPlace(const ir::Operand& operand) {
